@@ -116,14 +116,14 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
             chart_data.add_series("Факт", [float(v) for v in data["fact"]])
             selected_chart = XL_CHART_TYPE.LINE
         elif item_report_type == "expenses":
-            if item_single:
-                amount = float(data["fact"].iloc[0])
-                total = amount / (float(data["share_pct"].iloc[0]) / 100)
-                chart_data.categories = [str(data["category"].iloc[0]), "Прочие расходы"]
-                chart_data.add_series("Доля расходов", [amount, max(0.0, total - amount)])
-            else:
-                chart_data.categories = data["category"].tolist()
-                chart_data.add_series("Расходы", [float(v) for v in data["fact"]])
+            chart_data.categories = data["category"].tolist()
+            amounts = [float(v) for v in data["fact"]]
+            total = float(data["total_expenses"].iloc[0])
+            remainder = max(0.0, total - sum(amounts))
+            if item_single or remainder > max(1e-9, abs(total) * 1e-12):
+                chart_data.categories = data["category"].tolist() + ["Прочие расходы"]
+                amounts.append(remainder)
+            chart_data.add_series("Доля расходов" if item_single else "Расходы", amounts)
             selected_chart = XL_CHART_TYPE.PIE
         else:
             chart_data.categories = data["category"].tolist()

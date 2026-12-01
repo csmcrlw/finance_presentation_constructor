@@ -19,7 +19,9 @@ def report_data(frame: pd.DataFrame, report_type: str, start: str, end: str = ""
         if data.empty:
             raise ValueError("За выбранный диапазон записи не найдены")
         result = data.groupby("period", as_index=False, sort=True)[["plan", "fact"]].sum()
-        result["change_pct"] = result["fact"].pct_change(fill_method=None) * 100
+        result["change_pct"] = ((result["fact"].pct_change(fill_method=None) * 100).replace([float("inf"), -float("inf")], float("nan"))).replace(
+            [float("inf"), float("-inf")], float("nan")
+        )
         return result
     data = frame.loc[frame.period == start]
     if data.empty:
@@ -34,7 +36,9 @@ def report_data(frame: pd.DataFrame, report_type: str, start: str, end: str = ""
         total = result.fact.sum()
         if total <= 0:
             raise ValueError("Общая сумма расходов должна быть больше нуля")
+        result["total_expenses"] = total
         result["share_pct"] = result.fact / total * 100
+        result["total_expenses"] = total
         return result.sort_values("fact", ascending=False).reset_index(drop=True)
     from .calculations import calculate
     return calculate(frame, start)
