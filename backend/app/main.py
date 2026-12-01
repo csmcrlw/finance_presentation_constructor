@@ -48,7 +48,7 @@ class SqlRequest(BaseModel):
 def fail(exc: Exception):
     if isinstance(exc, ValueError):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    logging.exception("Ошибка формирования отчета")
+    logging.error("Ошибка формирования отчета: %s", type(exc).__name__)
     raise HTTPException(status_code=500, detail="Не удалось сформировать презентацию") from exc
 
 @app.get("/api/health")

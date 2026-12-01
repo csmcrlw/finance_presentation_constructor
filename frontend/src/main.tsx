@@ -65,7 +65,7 @@ function App() {
   const [includeCover, setIncludeCover] = useState(true);
   const [subtitle, setSubtitle] = useState('Финансовые результаты организации');
   const [author, setAuthor] = useState('');
-  const [dbUrl, setDbUrl] = useState('sqlite:///sample.db');
+  const [dbUrl] = useState('configured');
   const [query, setQuery] = useState('SELECT period, category, plan, fact FROM finance');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -101,7 +101,7 @@ function App() {
   }
   return <main className="container"><header><h1>Конструктор управленческих презентаций</h1></header>
     <form onSubmit={generate}><section><h2>1. Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} onClick={() => setSource('file')}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} onClick={() => setSource('sql')}>SQL</button></div>
-      {source === 'file' ? <label>Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label> : <><label>Строка подключения<input value={dbUrl} onChange={e => setDbUrl(e.target.value)} required /></label><label>SQL-запрос (только SELECT)<textarea value={query} onChange={e => setQuery(e.target.value)} rows={3} required /></label></>}
+      {source === 'file' ? <label>Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label> : <><label>Подключение к БД<input value={dbUrl} readOnly /></label><label>SQL-запрос (только SELECT)<textarea value={query} onChange={e => setQuery(e.target.value)} rows={3} required /></label></>}
       <p className="hint">Столбцы: period, category, plan, fact. Для структуры расходов нужен дополнительный столбец kind со значением expense. SQL-файл должен содержать CREATE TABLE и INSERT INTO в синтаксисе SQLite. Максимальный размер файла — 100 МБ.</p></section>
       <section><h2>2. Настройки презентации</h2>
       <label>Название презентации<input value={title} onChange={e => setTitle(e.target.value)} required /></label>
