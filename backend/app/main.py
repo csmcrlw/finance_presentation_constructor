@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .loader import MAX_BYTES
+from .loader import MAX_BYTES, load_file, load_sql
+from .validation import validate_and_prepare
 from .models import ReportOptions
 from .orchestrator import run_report
 
@@ -104,6 +105,49 @@ async def generate_sql(payload: SqlRequest):
     except Exception as exc:
         dest.unlink(missing_ok=True)
         fail(exc)
+
+def preview(frame):
+    frame = validate_and_prepare(frame)
+    return {"count": len(frame), "rows": frame.head(10).to_dict("records"),
+            "periods": sorted(frame.period.unique().tolist()),
+            "categories": sorted(frame.category.unique().tolist()),
+            "expenses": sorted(frame.loc[frame.kind == "expense", "category"].unique().tolist())}
+
+@app.post("/api/preview/file")
+async def preview_file(file: UploadFile = File(...)):
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".csv", ".xlsx", ".sql"}:
+        raise HTTPException(422, "Допустимы CSV, XLSX и SQL-файлы")
+    with TemporaryDirectory(dir=app.state.workspace) as folder:
+        path = Path(folder) / ("source" + suffix)
+        size = 0
+        with path.open("wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise HTTPException(413, "Размер файла превышает 100 МБ")
+                target.write(chunk)
+        try:
+            return await asyncio.to_thread(lambda: preview(load_file(path)))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:
+            logging.error("Ошибка предпросмотра: %s", type(exc).__name__)
+            raise HTTPException(500, "Не удалось проверить данные") from exc
+
+class PreviewSql(BaseModel):
+    database_url: str
+    query: str
+
+@app.post("/api/preview/sql")
+async def preview_sql(payload: PreviewSql):
+    try:
+        return await asyncio.to_thread(lambda: preview(load_sql(payload.database_url, payload.query)))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        logging.error("Ошибка предпросмотра: %s", type(exc).__name__)
+        raise HTTPException(500, "Не удалось проверить данные") from exc
 
 static_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "static"
 if static_dir.is_dir():

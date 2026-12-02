@@ -69,6 +69,29 @@ function App() {
   const [query, setQuery] = useState('SELECT period, category, plan, fact FROM finance');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  type Preview = {count: number; rows: Record<string, string | number>[]};
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const resetPreview = () => { setPreview(null); setPreviewError(''); };
+  async function inspect() {
+    setPreviewBusy(true); resetPreview();
+    try {
+      let response: Response;
+      if (source === 'file') {
+        if (!file) throw new Error('Выберите CSV, XLSX или SQL-файл');
+        if (file.size > 100 * 1000 * 1000) throw new Error('Размер файла превышает 100 МБ');
+        const form = new FormData(); form.append('file', file);
+        response = await fetch('/api/preview/file', {method: 'POST', body: form});
+      } else {
+        response = await fetch('/api/preview/sql', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({database_url: dbUrl, query})});
+      }
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Ошибка HTTP ${response.status}`);
+      setPreview(data);
+    } catch (error) { setPreviewError(error instanceof Error ? error.message : 'Не удалось проверить данные'); }
+    finally { setPreviewBusy(false); }
+  }
   async function generate(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMessage('');
     try {
@@ -100,9 +123,12 @@ function App() {
     finally { setBusy(false); }
   }
   return <main className="container"><header><h1>Конструктор управленческих презентаций</h1></header>
-    <form onSubmit={generate}><section><h2>1. Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} onClick={() => setSource('file')}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} onClick={() => setSource('sql')}>SQL</button></div>
-      {source === 'file' ? <label>Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label> : <><label>Подключение к БД<input value={dbUrl} readOnly /></label><label>SQL-запрос (только SELECT)<textarea value={query} onChange={e => setQuery(e.target.value)} rows={3} required /></label></>}
-      <p className="hint">Столбцы: period, category, plan, fact. Для структуры расходов нужен дополнительный столбец kind со значением expense. SQL-файл должен содержать CREATE TABLE и INSERT INTO в синтаксисе SQLite. Максимальный размер файла — 100 МБ.</p></section>
+    <form onSubmit={generate}><section><h2>1. Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('file'); resetPreview();}}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('sql'); resetPreview();}}>SQL</button></div>
+      {source === 'file' ? <label>Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" disabled={previewBusy} onChange={e => {setFile(e.target.files?.[0] ?? null); resetPreview();}} required /></label> : <><label>Подключение к БД<input value={dbUrl} readOnly /></label><label>SQL-запрос (только SELECT)<textarea value={query} disabled={previewBusy} onChange={e => {setQuery(e.target.value); resetPreview();}} rows={3} required /></label></>}
+      <p className="hint">Столбцы: period, category, plan, fact. Для структуры расходов нужен дополнительный столбец kind со значением expense. SQL-файл должен содержать CREATE TABLE и INSERT INTO в синтаксисе SQLite. Максимальный размер файла — 100 МБ.</p>
+      <button type="button" className="preview-button" disabled={busy || previewBusy} onClick={inspect}>{previewBusy ? 'Проверка...' : 'Проверить и показать данные'}</button>
+      {previewError && <p role="alert" className="status">{previewError}</p>}
+      {preview && <div className="data-preview"><p role="status">Данные проверены. Записей: {preview.count}. Показано: {preview.rows.length}.</p><table><thead><tr>{['period','category','plan','fact','kind'].map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{preview.rows.map((r,i) => <tr key={i}>{['period','category','plan','fact','kind'].map(k => <td key={k}>{r[k]}</td>)}</tr>)}</tbody></table></div>}</section>
       <section><h2>2. Настройки презентации</h2>
       <label>Название презентации<input value={title} onChange={e => setTitle(e.target.value)} required /></label>
       <label>Стиль оформления PPTX<select value={style} onChange={e => setStyle(e.target.value)}>
@@ -131,7 +157,7 @@ function App() {
       </div>
       <p className="hint">Порядок карточек соответствует порядку слайдов в итоговом PPTX. Каждая диаграмма будет редактируемой.</p>
       </section>
-      <button className="primary" disabled={busy || slideSpecs.length === 0} type="submit">{busy ? 'Формирование...' : 'Сформировать и скачать PPTX'}</button>
+      <button className="primary" disabled={busy || previewBusy || slideSpecs.length === 0} type="submit">{busy ? 'Формирование...' : 'Сформировать и скачать PPTX'}</button>
       {message && <p role="status" className="status">{message}</p>}
     </form><footer>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</footer></main>;
 }
