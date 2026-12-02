@@ -16,6 +16,8 @@ class ReportOptions:
     indicator: str = ""
     one_chart_per_slide: bool = False
     slides_config: list | None = None
+    unit: str = "rub"
+    decimals: int = 2
 
 @dataclass(frozen=True)
 class ReportResult:

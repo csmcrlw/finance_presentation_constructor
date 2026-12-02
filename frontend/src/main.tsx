@@ -61,6 +61,8 @@ function App() {
   const [expanded, setExpanded] = useState<number | null>(1);
 
   const [title, setTitle] = useState('Управленческая презентация');
+  const [unit, setUnit] = useState('rub');
+  const [decimals, setDecimals] = useState(2);
   const [style, setStyle] = useState('corporate');
   const [includeCover, setIncludeCover] = useState(true);
   const [subtitle, setSubtitle] = useState('Финансовые результаты организации');
@@ -71,7 +73,7 @@ function App() {
   const [message, setMessage] = useState('');
   const [configMessage, setConfigMessage] = useState('');
   function saveConfig() {
-    const config = {version: 1, title, style, include_cover: includeCover, subtitle, author,
+    const config = {version: 1, title, style, include_cover: includeCover, subtitle, author, unit, decimals,
       slides: slideSpecs.map(({id, ...slide}) => slide)};
     const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], {type: 'application/json'}));
     const link = document.createElement('a'); link.href = url; link.download = 'presentation-config.json';
@@ -90,6 +92,9 @@ function App() {
           !['corporate', 'minimal', 'dark'].includes(config.style) || typeof config.include_cover !== 'boolean' ||
           !isText(config.subtitle) || !isText(config.author) || !Array.isArray(config.slides) ||
           config.slides.length < 1 || config.slides.length > 30) throw new Error('Некорректная конфигурация презентации');
+      const importedUnit = config.unit === undefined ? 'rub' : config.unit;
+      const importedDecimals = config.decimals === undefined ? 2 : config.decimals;
+      if (!['rub', 'thousand', 'million'].includes(importedUnit) || !Number.isInteger(importedDecimals) || importedDecimals < 0 || importedDecimals > 4) throw new Error('Некорректные единицы измерения или точность округления');
       const slides: SlideSpec[] = config.slides.map((s: any, i: number) => {
         if (!s || !isText(s.title) || !isText(s.indicator) || !isPeriod(s.period) || !isPeriod(s.period_end) ||
             !['plan_fact', 'dynamics', 'expenses'].includes(s.report_type) || !['column', 'bar', 'line'].includes(s.chart_type) ||
@@ -97,6 +102,7 @@ function App() {
         return {id: i + 1, title: s.title, indicator: s.indicator, period: s.period, period_end: s.period_end,
           report_type: s.report_type, chart_type: s.chart_type};
       });
+      setUnit(importedUnit); setDecimals(importedDecimals);
       setTitle(config.title); setStyle(config.style); setIncludeCover(config.include_cover);
       setSubtitle(config.subtitle); setAuthor(config.author); setSlideSpecs(slides); setExpanded(slides[0].id);
       setConfigMessage('Конфигурация загружена');
@@ -150,12 +156,13 @@ function App() {
         const form = new FormData();
         form.append('slides_config', JSON.stringify(slideSpecs.map(({id, ...config}) => config)));
         form.append('file', file); form.append('period', slideSpecs[0].period);
+        form.append('unit', unit); form.append('decimals', String(decimals));
         form.append('title', title); form.append('style', style);
         form.append('include_cover', String(includeCover)); form.append('subtitle', subtitle); form.append('author', author);
         response = await fetch('/api/generate/file', { method: 'POST', body: form });
       } else {
         response = await fetch('/api/generate/sql', { method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ database_url: dbUrl, query, slides_config: slideSpecs.map(({id, ...config}) => config), period: slideSpecs[0].period, title, style, include_cover: includeCover, subtitle, author }) });
+          body: JSON.stringify({ database_url: dbUrl, query, slides_config: slideSpecs.map(({id, ...config}) => config), period: slideSpecs[0].period, unit, decimals, title, style, include_cover: includeCover, subtitle, author }) });
       }
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
@@ -184,6 +191,7 @@ function App() {
       <label>Стиль оформления PPTX<select value={style} onChange={e => setStyle(e.target.value)}>
         <option value="corporate">Корпоративный (синий)</option><option value="minimal">Минималистичный (светлый)</option><option value="dark">Темный</option>
       </select></label>
+      <div className="grid"><label>Единицы измерения<select value={unit} onChange={e => setUnit(e.target.value)}><option value="rub">руб.</option><option value="thousand">тыс. руб.</option><option value="million">млн руб.</option></select></label><label>Количество знаков после запятой<select value={decimals} onChange={e => setDecimals(Number(e.target.value))}>{[0, 1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select></label></div>
       <label className="check"><input type="checkbox" checked={includeCover} onChange={e => setIncludeCover(e.target.checked)} /> Добавить титульный слайд</label>
       {includeCover && <div className="cover-fields"><label>Подзаголовок<input value={subtitle} onChange={e => setSubtitle(e.target.value)} /></label><label>Автор / организация<input value={author} onChange={e => setAuthor(e.target.value)} /></label></div>}
       </section>

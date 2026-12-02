@@ -62,6 +62,6 @@ def run_report(options: ReportOptions, destination: Path, source_file: Path | No
                                  period_end=options.period_end, one_chart_per_slide=options.one_chart_per_slide)
     count = generate(content, destination, options.title, options.template, options.chart_type,
                      options.style, options.include_cover, options.subtitle, options.author, options.report_type,
-                     options.one_chart_per_slide)
+                     options.one_chart_per_slide, options.unit, options.decimals)
     logger.info("Сформирована презентация, слайдов: %s", count)
     return ReportResult(destination, count)

@@ -44,6 +44,8 @@ class SqlRequest(BaseModel):
     indicator: str = ""
     one_chart_per_slide: bool = False
     slides_config: list[dict] | None = None
+    unit: str = "rub"
+    decimals: int = 2
 
 
 def fail(exc: Exception):
@@ -62,7 +64,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
                         chart_type: str = Form("column"), style: str = Form("corporate"),
                         include_cover: bool = Form(True), subtitle: str = Form(""), author: str = Form(""),
                         report_type: str = Form("plan_fact"), period_end: str = Form(""), indicator: str = Form(""),
-                        one_chart_per_slide: bool = Form(False), slides_config: str = Form("")):
+                        one_chart_per_slide: bool = Form(False), slides_config: str = Form(""), unit: str = Form("rub"), decimals: int = Form(2)):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx", ".sql"}:
         raise HTTPException(422, "Допустимы CSV, XLSX и SQL-файлы")
@@ -78,8 +80,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
         try:
             configs = json.loads(slides_config) if slides_config else None
             dest = Path(folder) / "report.pptx"
-            await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs), dest, incoming)
-            # FileResponse needs the file until transmission completes. Copy to workspace and return it.
+            await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs, unit, decimals), dest, incoming)
             from uuid import uuid4
             exported = app.state.workspace / f"{uuid4().hex}.pptx"
             shutil.copy2(dest, exported)
@@ -97,7 +98,7 @@ async def generate_sql(payload: SqlRequest):
     dest = app.state.workspace / f"{uuid4().hex}.pptx"
     try:
         await asyncio.to_thread(run_report, ReportOptions(payload.period, payload.title, payload.template, payload.chart_type,
-                                                               payload.style, payload.include_cover, payload.subtitle, payload.author, payload.report_type, payload.period_end, payload.indicator, payload.one_chart_per_slide, payload.slides_config),
+                                                               payload.style, payload.include_cover, payload.subtitle, payload.author, payload.report_type, payload.period_end, payload.indicator, payload.one_chart_per_slide, payload.slides_config, payload.unit, payload.decimals),
                                 dest, None, payload.database_url, payload.query)
         from starlette.background import BackgroundTask
         return FileResponse(dest, filename="report.pptx", media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
