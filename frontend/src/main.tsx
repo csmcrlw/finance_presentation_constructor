@@ -69,6 +69,39 @@ function App() {
   const [query, setQuery] = useState('SELECT period, category, plan, fact FROM finance');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [configMessage, setConfigMessage] = useState('');
+  function saveConfig() {
+    const config = {version: 1, title, style, include_cover: includeCover, subtitle, author,
+      slides: slideSpecs.map(({id, ...slide}) => slide)};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], {type: 'application/json'}));
+    const link = document.createElement('a'); link.href = url; link.download = 'presentation-config.json';
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setConfigMessage('Конфигурация подготовлена к скачиванию');
+  }
+  async function loadConfig(file: File) {
+    setConfigMessage('');
+    try {
+      if (file.size > 1024 * 1024) throw new Error('Размер конфигурации превышает 1 МБ');
+      const config = JSON.parse(await file.text());
+      const isText = (v: unknown): v is string => typeof v === 'string';
+      const isPeriod = (v: unknown): v is string => isText(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) && !v.startsWith('0000');
+      if (!config || config.version !== 1 || !isText(config.title) || !config.title.trim() ||
+          !['corporate', 'minimal', 'dark'].includes(config.style) || typeof config.include_cover !== 'boolean' ||
+          !isText(config.subtitle) || !isText(config.author) || !Array.isArray(config.slides) ||
+          config.slides.length < 1 || config.slides.length > 30) throw new Error('Некорректная конфигурация презентации');
+      const slides: SlideSpec[] = config.slides.map((s: any, i: number) => {
+        if (!s || !isText(s.title) || !isText(s.indicator) || !isPeriod(s.period) || !isPeriod(s.period_end) ||
+            !['plan_fact', 'dynamics', 'expenses'].includes(s.report_type) || !['column', 'bar', 'line'].includes(s.chart_type) ||
+            (s.report_type === 'dynamics' && s.period_end < s.period)) throw new Error(`Некорректные настройки слайда ${i + 1}`);
+        return {id: i + 1, title: s.title, indicator: s.indicator, period: s.period, period_end: s.period_end,
+          report_type: s.report_type, chart_type: s.chart_type};
+      });
+      setTitle(config.title); setStyle(config.style); setIncludeCover(config.include_cover);
+      setSubtitle(config.subtitle); setAuthor(config.author); setSlideSpecs(slides); setExpanded(slides[0].id);
+      setConfigMessage('Конфигурация загружена');
+    } catch (error) { setConfigMessage(error instanceof Error ? error.message : 'Не удалось загрузить конфигурацию'); }
+  }
   type Preview = {count: number; rows: Record<string, string | number>[]; periods: string[]; categories: string[]; expenses: string[]};
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
@@ -144,6 +177,9 @@ function App() {
       {previewError && <p role="alert" className="status">{previewError}</p>}
       {preview && <div className="data-preview"><p role="status">Данные проверены. Записей: {preview.count}. Показано: {preview.rows.length}.</p><table><thead><tr>{['period','category','plan','fact','kind'].map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{preview.rows.map((r,i) => <tr key={i}>{['period','category','plan','fact','kind'].map(k => <td key={k}>{r[k]}</td>)}</tr>)}</tbody></table></div>}</section>
       <section><h2>2. Настройки презентации</h2>
+      <div className="tabs"><button type="button" disabled={busy || previewBusy || !title.trim() || slideSpecs.length === 0} onClick={saveConfig}>Сохранить конфигурацию</button></div>
+      <label>Загрузить конфигурацию (JSON)<input type="file" accept=".json,application/json" disabled={busy || previewBusy} onChange={e => {const selected = e.target.files?.[0]; e.target.value = ''; if (selected) void loadConfig(selected);}} /></label>
+      {configMessage && <p role="status" className="status">{configMessage}</p>}
       <label>Название презентации<input value={title} onChange={e => setTitle(e.target.value)} required /></label>
       <label>Стиль оформления PPTX<select value={style} onChange={e => setStyle(e.target.value)}>
         <option value="corporate">Корпоративный (синий)</option><option value="minimal">Минималистичный (светлый)</option><option value="dark">Темный</option>
