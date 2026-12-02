@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    ports:
+      - '127.0.0.1:8000:8000'
+    environment:
+      REPORT_ENABLE_DATABASE: ${REPORT_ENABLE_DATABASE:-0}
+      REPORT_DATABASE_URL: ${REPORT_DATABASE_URL:-}
+    mem_limit: 1g
+    cpus: 2
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
