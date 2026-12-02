@@ -69,7 +69,7 @@ function App() {
   const [query, setQuery] = useState('SELECT period, category, plan, fact FROM finance');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  type Preview = {count: number; rows: Record<string, string | number>[]};
+  type Preview = {count: number; rows: Record<string, string | number>[]; periods: string[]; categories: string[]; expenses: string[]};
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState('');
@@ -92,6 +92,20 @@ function App() {
     } catch (error) { setPreviewError(error instanceof Error ? error.message : 'Не удалось проверить данные'); }
     finally { setPreviewBusy(false); }
   }
+  const periodControl = (value: string, change: (v: string) => void) => preview ?
+    <select value={value} onChange={e => change(e.target.value)}>
+      {!preview.periods.includes(value) && <option value={value}>{value || 'Выберите месяц'} (нет в данных)</option>}
+      {preview.periods.map(p => <option key={p} value={p}>{MONTHS[Number(p.slice(5)) - 1]} {p.slice(0, 4)}</option>)}
+    </select> : <PeriodPicker value={value} onChange={change} />;
+  const indicatorControl = (item: SlideSpec) => {
+    if (!preview) return <input value={item.indicator} onChange={e => updateSlide(item.id, 'indicator', e.target.value)} placeholder="Например, Выручка" />;
+    const options = item.report_type === 'expenses' ? preview.expenses : preview.categories;
+    return <select value={item.indicator} onChange={e => updateSlide(item.id, 'indicator', e.target.value)}>
+      <option value="">{item.report_type === 'dynamics' ? 'Выберите показатель' : item.report_type === 'expenses' ? 'Все статьи расходов' : 'Все показатели'}</option>
+      {item.indicator && !options.includes(item.indicator) && <option value={item.indicator}>{item.indicator} (нет в данных)</option>}
+      {options.map(c => <option key={c} value={c}>{c}</option>)}
+    </select>;
+  };
   async function generate(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMessage('');
     try {
@@ -125,7 +139,7 @@ function App() {
   return <main className="container"><header><h1>Конструктор управленческих презентаций</h1></header>
     <form onSubmit={generate}><section><h2>1. Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('file'); resetPreview();}}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('sql'); resetPreview();}}>SQL</button></div>
       {source === 'file' ? <label>Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" disabled={previewBusy} onChange={e => {setFile(e.target.files?.[0] ?? null); resetPreview();}} required /></label> : <><label>Подключение к БД<input value={dbUrl} readOnly /></label><label>SQL-запрос (только SELECT)<textarea value={query} disabled={previewBusy} onChange={e => {setQuery(e.target.value); resetPreview();}} rows={3} required /></label></>}
-      <p className="hint">Столбцы: period, category, plan, fact. Для структуры расходов нужен дополнительный столбец kind со значением expense. SQL-файл должен содержать CREATE TABLE и INSERT INTO в синтаксисе SQLite. Максимальный размер файла — 100 МБ.</p>
+      {source === 'file' && <p className="hint">Максимальный размер файла: 100 МБ</p>}
       <button type="button" className="preview-button" disabled={busy || previewBusy} onClick={inspect}>{previewBusy ? 'Проверка...' : 'Проверить и показать данные'}</button>
       {previewError && <p role="alert" className="status">{previewError}</p>}
       {preview && <div className="data-preview"><p role="status">Данные проверены. Записей: {preview.count}. Показано: {preview.rows.length}.</p><table><thead><tr>{['period','category','plan','fact','kind'].map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{preview.rows.map((r,i) => <tr key={i}>{['period','category','plan','fact','kind'].map(k => <td key={k}>{r[k]}</td>)}</tr>)}</tbody></table></div>}</section>
@@ -146,16 +160,15 @@ function App() {
           {expanded === item.id && <div className="slide-fields">
             <label>Заголовок слайда<input value={item.title} onChange={e => updateSlide(item.id, 'title', e.target.value)} placeholder="Автоматический заголовок" /></label>
             <label>Тип анализа<select value={item.report_type} onChange={e => updateSlide(item.id, 'report_type', e.target.value)}><option value="plan_fact">План-факт</option><option value="dynamics">Динамика</option><option value="expenses">Структура расходов</option></select></label>
-            <div className="grid"><label>{item.report_type === 'dynamics' ? 'Начало периода' : 'Отчетный период'}<PeriodPicker value={item.period} onChange={v => updateSlide(item.id, 'period', v)} /></label>
-            {item.report_type === 'dynamics' && <label>Конец периода<PeriodPicker value={item.period_end} onChange={v => updateSlide(item.id, 'period_end', v)} /></label>}</div>
-            <label>{item.report_type === 'expenses' ? 'Статья расходов (необязательно)' : item.report_type === 'dynamics' ? 'Показатель' : 'Показатель (необязательно)'}<input value={item.indicator} onChange={e => updateSlide(item.id, 'indicator', e.target.value)} placeholder="Например, Выручка" /></label>
+            <div className="grid"><label>{item.report_type === 'dynamics' ? 'Начало периода' : 'Отчетный период'}{periodControl(item.period, v => updateSlide(item.id, 'period', v))}</label>
+            {item.report_type === 'dynamics' && <label>Конец периода{periodControl(item.period_end, v => updateSlide(item.id, 'period_end', v))}</label>}</div>
+            <label>{item.report_type === 'expenses' ? 'Статья расходов (необязательно)' : item.report_type === 'dynamics' ? 'Показатель' : 'Показатель (необязательно)'}{indicatorControl(item)}</label>
             {item.report_type === 'plan_fact' && <label>Тип диаграммы<select value={item.chart_type} onChange={e => updateSlide(item.id, 'chart_type', e.target.value)}><option value="column">Вертикальные столбцы</option><option value="bar">Горизонтальные полосы</option><option value="line">Линейный график</option></select></label>}
             {item.report_type !== 'plan_fact' && <p className="hint">{item.report_type === 'dynamics' ? 'Для динамики используется линейный график.' : 'Для структуры расходов используется круговая диаграмма. Требуется kind=expense.'}</p>}
           </div>}
         </div>)}
-        <button type="button" className="add-slide" onClick={() => { addSlide(); setExpanded(null); }} disabled={slideSpecs.length >= 30}>＋ Добавить слайд с диаграммой</button>
+        <button type="button" className="add-slide" onClick={() => { addSlide(); setExpanded(null); }} disabled={slideSpecs.length >= 30}>Добавить слайд</button>
       </div>
-      <p className="hint">Порядок карточек соответствует порядку слайдов в итоговом PPTX. Каждая диаграмма будет редактируемой.</p>
       </section>
       <button className="primary" disabled={busy || previewBusy || slideSpecs.length === 0} type="submit">{busy ? 'Формирование...' : 'Сформировать и скачать PPTX'}</button>
       {message && <p role="status" className="status">{message}</p>}
