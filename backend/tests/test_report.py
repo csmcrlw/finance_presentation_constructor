@@ -1,3 +1,8 @@
+from fastapi.testclient import TestClient
+from io import BytesIO
+from app.main import app
+from app.report_types import report_data
+from app.loader import load_sql
 from pathlib import Path
 import pandas as pd
 import pytest
@@ -96,3 +101,70 @@ def test_expenses_requires_kind(tmp_path):
     sample.write_text('period,category,plan,fact\n2026-10,Аренда,10,12\n', encoding='utf-8')
     with pytest.raises(ValueError, match='kind=expense'):
         run_report(ReportOptions('2026-10', 'Отчет', report_type='expenses'), tmp_path / 'out.pptx', sample)
+
+@pytest.mark.parametrize('period',['bad','2026-13','2026-1'])
+def test_invalid_period(period):
+    with pytest.raises(ValueError):
+        validate_and_prepare(pd.DataFrame([[period,'A',0,1]],columns=['period','category','plan','fact']))
+
+def test_zero_dynamics():
+    frame=validate_and_prepare(pd.DataFrame([['2026-01','A',0,0],['2026-02','A',0,1]],columns=['period','category','plan','fact']))
+    assert report_data(frame,'dynamics','2026-01','2026-02','A').change_pct.isna().all()
+
+def test_unconfigured_db(monkeypatch):
+    monkeypatch.delenv('REPORT_DATABASE_URL',raising=False)
+    with pytest.raises(ValueError): load_sql('sqlite:///secret.db','SELECT 1')
+
+@pytest.mark.parametrize('ext',['csv','xlsx','sql'])
+def test_preview_and_generation(ext):
+    path=Path(__file__).resolve().parents[2]/'samples'/f'finance_reports.{ext}'
+    with TestClient(app) as client:
+        response=client.post('/api/preview/file',files={'file':(path.name,path.read_bytes())})
+        assert response.status_code==200,response.text
+        data=response.json(); assert data['count']>0 and len(data['rows'])<=10
+        response=client.post('/api/generate/file',files={'file':(path.name,path.read_bytes())},data={'period':data['periods'][0],'unit':'thousand','decimals':0})
+        assert response.status_code==200,response.text
+        assert len(Presentation(BytesIO(response.content)).slides)>0
+        assert not list(app.state.workspace.iterdir())
+
+def test_zero_expense():
+    import json
+    raw=b'period,category,plan,fact,kind\n2026-01,A,0,0,expense\n2026-01,B,10,10,expense\n'
+    with TestClient(app) as client:
+        r=client.post('/api/generate/file',files={'file':('a.csv',raw)},data={'period':'2026-01','slides_config':json.dumps([{'period':'2026-01','report_type':'expenses','indicator':'A'}])})
+        assert r.status_code==200,r.text
+        chart=next(s.chart for s in Presentation(BytesIO(r.content)).slides[1].shapes if s.has_chart)
+        assert list(chart.series[0].values)==[0,10]
+
+@pytest.mark.parametrize('unit,scale', [('rub',1),('thousand',1000),('million',1000000)])
+@pytest.mark.parametrize('decimals', range(5))
+def test_money_format(unit, scale, decimals):
+    raw = b'period,category,plan,fact\n2026-01,A,1234567,1234568\n'
+    with TestClient(app) as client:
+        response = client.post('/api/generate/file', files={'file':('a.csv',raw)},
+                               data={'period':'2026-01','unit':unit,'decimals':decimals})
+        assert response.status_code == 200, response.text
+        slide = Presentation(BytesIO(response.content)).slides[1]
+        table = next(s.table for s in slide.shapes if s.has_table)
+        chart = next(s.chart for s in slide.shapes if s.has_chart)
+        assert table.cell(1,1).text == f'{1234567/scale:,.{decimals}f}'
+        assert table.cell(1,3).text == f'{1/scale:,.{decimals}f}'
+        assert chart.series[0].values[0] == pytest.approx(1234567/scale)
+        assert not list(app.state.workspace.iterdir())
+
+@pytest.mark.parametrize('raw', [b'period,category,plan,fact\nbad,A,1,2\n',
+                                 b'period,category,plan,fact\n2026-01,A,inf,2\n'])
+def test_invalid_upload_cleanup(raw):
+    with TestClient(app) as client:
+        for route in ('/api/preview/file','/api/generate/file'):
+            response = client.post(route, files={'file':('a.csv',raw)}, data={'period':'2026-01'})
+            assert response.status_code == 422, response.text
+            assert not list(app.state.workspace.iterdir())
+
+@pytest.mark.parametrize('unit,decimals', [('invalid',2),('rub',5),('rub',-1)])
+def test_invalid_format(unit, decimals):
+    with TestClient(app) as client:
+        response = client.post('/api/generate/file', files={'file':('a.csv',b'period,category,plan,fact\n2026-01,A,1,2\n')},
+                               data={'period':'2026-01','unit':unit,'decimals':decimals})
+        assert response.status_code == 422, response.text
+        assert not list(app.state.workspace.iterdir())
