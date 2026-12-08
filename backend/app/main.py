@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,15 +18,22 @@ from .validation import validate_and_prepare
 from .models import ReportOptions
 from .orchestrator import run_report
 
+from .database import init_db
+from .auth import router, bootstrap_admin, current_user, same_origin
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await asyncio.to_thread(init_db)
+    await asyncio.to_thread(bootstrap_admin)
     with TemporaryDirectory(prefix="vkr_reports_") as folder:
         app.state.workspace = Path(folder)
         yield
 
 app = FastAPI(title="Генератор управленческих презентаций", lifespan=lifespan)
+
+app.include_router(router)
 
 class SqlRequest(BaseModel):
     database_url: str
@@ -58,7 +65,7 @@ def fail(exc: Exception):
 def health():
     return {"status": "ok"}
 
-@app.post("/api/generate/file")
+@app.post("/api/generate/file", dependencies=[Depends(same_origin), Depends(current_user)])
 async def generate_file(file: UploadFile = File(...), period: str = Form(...),
                         title: str = Form("Управленческая презентация"), template: str = Form("standard"),
                         chart_type: str = Form("column"), style: str = Form("corporate"),
@@ -81,6 +88,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
             configs = json.loads(slides_config) if slides_config else None
             dest = Path(folder) / "report.pptx"
             await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs, unit, decimals), dest, incoming)
+            # FileResponse needs the file until transmission completes. Copy to workspace and return it.
             from uuid import uuid4
             exported = app.state.workspace / f"{uuid4().hex}.pptx"
             shutil.copy2(dest, exported)
@@ -92,7 +100,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
         except Exception as exc:
             fail(exc)
 
-@app.post("/api/generate/sql")
+@app.post("/api/generate/sql", dependencies=[Depends(same_origin), Depends(current_user)])
 async def generate_sql(payload: SqlRequest):
     from uuid import uuid4
     dest = app.state.workspace / f"{uuid4().hex}.pptx"
@@ -114,7 +122,7 @@ def preview(frame):
             "categories": sorted(frame.category.unique().tolist()),
             "expenses": sorted(frame.loc[frame.kind == "expense", "category"].unique().tolist())}
 
-@app.post("/api/preview/file")
+@app.post("/api/preview/file", dependencies=[Depends(same_origin), Depends(current_user)])
 async def preview_file(file: UploadFile = File(...)):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx", ".sql"}:
@@ -140,7 +148,7 @@ class PreviewSql(BaseModel):
     database_url: str
     query: str
 
-@app.post("/api/preview/sql")
+@app.post("/api/preview/sql", dependencies=[Depends(same_origin), Depends(current_user)])
 async def preview_sql(payload: PreviewSql):
     try:
         return await asyncio.to_thread(lambda: preview(load_sql(payload.database_url, payload.query)))

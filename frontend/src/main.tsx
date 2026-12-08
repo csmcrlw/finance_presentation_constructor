@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
@@ -87,7 +87,7 @@ function PeriodPicker({ value, onChange }: { value: string; onChange: (value: st
   </div>;
 }
 
-function App() {
+function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
   const [page, setPage] = useState<'home' | 'builder' | 'help'>('home');
   const navigate = (next: typeof page) => { setPage(next); window.scrollTo({top: 0, behavior: 'instant'}); };
   const pages = [{id: 'home', label: 'Главная', icon: 'grid'}, {id: 'builder', label: 'Конструктор', icon: 'template'}, {id: 'help', label: 'Инструкция', icon: 'help'}] as const;
@@ -242,6 +242,7 @@ function App() {
     <p className="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</p>
     <nav aria-label="Разделы приложения">{pages.map(p => <button type="button" key={p.id} className={page === p.id ? 'nav-active' : ''} aria-current={page === p.id ? 'page' : undefined} onClick={() => navigate(p.id)}><Icon name={p.icon}/>{p.label}</button>)}</nav>
 
+    <div className="account-footer"><Icon name="users"/><span>{user.login}</span><button type="button" onClick={() => void logout()}>Выйти</button></div>
     </aside><main className="workspace" id="top"><div className="topbar"><span>Рабочее пространство <b>/</b> {pages.find(p => p.id === page)?.label}</span></div><div className="container">
     {page === 'home' && <div className="page-enter"><header className="welcome-hero"><div className="hero-copy"><span className="hero-kicker">УПРАВЛЕНЧЕСКАЯ ОТЧЕТНОСТЬ</span><h1>Финансовые данные<br/>в готовую презентацию</h1><p>Автоматизированное формирование управленческих презентаций по финансовым данным организации.</p><button type="button" className="hero-button" onClick={() => navigate('builder')}>Создать презентацию <Icon name="arrow"/></button></div><div className="hero-art" aria-hidden="true"><div className="hero-sheet"><div className="hero-line"/><div className="hero-visual"><div className="hero-table">{[1,2,3,4,5,6].map(n => <i key={n}/>)}</div><div className="hero-bars">{[42,70,55,88,68].map((h,i) => <i key={i} style={{height: `${h}%`}}/>)}</div></div><div className="hero-line short"/></div></div></header>
     <h2 className="home-heading">Возможности приложения</h2><div className="feature-grid">{([{icon:'database',title:'Источники данных',text:'Загрузка CSV, XLSX, SQL и подключение к настроенной базе данных.'},{icon:'chart',title:'Финансовый анализ',text:'План-факт, динамика показателей и структура расходов.'},{icon:'template',title:'Гибкий конструктор',text:'Настройка состава, последовательности и оформления слайдов.'},{icon:'download',title:'Экспорт в PPTX',text:'Готовые таблицы и диаграммы с возможностью редактирования.'}] as const).map(f => <article className="feature-card" key={f.title}><span className="feature-icon"><Icon name={f.icon}/></span><h3>{f.title}</h3><p>{f.text}</p></article>)}</div>
@@ -290,4 +291,57 @@ function App() {
     </form></div>{page === 'help' && <div className="page-enter"><header><h1>Инструкция</h1><p>Подготовка данных и формирование презентации.</p></header><section><h2><span className="feature-icon"><Icon name="database"/></span> Исходные данные</h2><p>Поддерживаются CSV, XLSX (первый лист) и SQL-файлы до 100 МБ. Для подключения SQL используется база, настроенная на сервере.</p><p>Обязательные поля: period (ГГГГ-ММ), category, plan, fact. Для анализа расходов укажите kind=expense. Денежные значения должны быть в рублях.</p></section><section id="help"><h2><span className="feature-icon"><Icon name="help"/></span> Как пользоваться</h2><p>Выберите источник и проверьте данные. Настройте оформление, добавьте аналитические слайды и скачайте PPTX. Конфигурацию можно сохранить в JSON для повторного использования.</p><p>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</p></section><button type="button" className="hero-button" onClick={() => navigate('builder')}>Перейти в конструктор <Icon name="arrow"/></button></div>}</div></main></div>;
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+type Account = {id: number; login: string; role: string};
+
+function AuthGate() {
+  const [user, setUser] = useState<Account | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [register, setRegister] = useState(false);
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/me').then(async r => {
+      if (!active) return;
+      if (r.ok) setUser(await r.json());
+      else if (r.status !== 401) setError('Не удалось проверить сессию');
+    }).catch(() => {if (active) setError('Сервер недоступен');}).finally(() => {if (active) setLoading(false);});
+    return () => {active = false;};
+  }, []);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError('');
+    if (register && password !== confirm) {setError('Пароли не совпадают'); return;}
+    setBusy(true);
+    try {
+      const r = await fetch('/api/auth/' + (register ? 'register' : 'login'), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({login,password})});
+      const data = await r.json();
+      if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Проверьте введенные данные');
+      setUser(data); setPassword(''); setConfirm('');
+    } catch(e) {setError(e instanceof Error ? e.message : 'Ошибка входа');}
+    finally {setBusy(false);}
+  }
+  async function logout() {
+    try {
+      const r = await fetch('/api/auth/logout', {method:'POST'});
+      if (!r.ok) throw new Error();
+      setUser(null); setError(''); setLogin(''); setRegister(false);
+    } catch {window.alert('Не удалось завершить сессию. Повторите попытку.');}
+  }
+  if (loading) return <div className="auth-screen">Проверка сессии...</div>;
+  if (user) return <App user={user} logout={logout}/>;
+  return <div className="auth-screen"><form className="auth-card" onSubmit={submit}>
+    <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span>
+    <h1>{register ? 'Регистрация' : 'Вход в систему'}</h1><p>Конструктор презентаций</p>
+    <label>Логин<input autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} minLength={3} maxLength={64} required/></label>
+    <label>Пароль<input type="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} minLength={register ? 8 : 1} maxLength={128} required/></label>
+    {register && <label>Подтвердите пароль<input type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required/></label>}
+    {error && <p role="alert" className="auth-error">{error}</p>}
+    <button className="auth-submit" disabled={busy} type="submit">{busy ? 'Подождите...' : register ? 'Зарегистрироваться' : 'Войти'}</button>
+    <button className="auth-switch" type="button" disabled={busy} onClick={() => {setRegister(!register);setError('');setPassword('');setConfirm('');}}>{register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</button>
+  </form></div>;
+}
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><AuthGate /></React.StrictMode>);

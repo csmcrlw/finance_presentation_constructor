@@ -1,13 +1,36 @@
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: presentations
+      POSTGRES_USER: presentations
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+    volumes:
+      - app_db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U presentations -d presentations']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
   app:
     build: .
     ports:
       - '127.0.0.1:8000:8000'
     environment:
+      APP_DATABASE_URL: postgresql+psycopg://presentations:${APP_DB_PASSWORD}@db:5432/presentations
+      APP_ADMIN_LOGIN: ${APP_ADMIN_LOGIN:-admin}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD}
+      APP_COOKIE_SECURE: ${APP_COOKIE_SECURE:-0}
       REPORT_ENABLE_DATABASE: ${REPORT_ENABLE_DATABASE:-0}
       REPORT_DATABASE_URL: ${REPORT_DATABASE_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
     mem_limit: 1g
     cpus: 2
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+volumes:
+  app_db:
