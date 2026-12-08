@@ -88,10 +88,10 @@ function PeriodPicker({ value, onChange }: { value: string; onChange: (value: st
 }
 
 function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
-  const [page, setPage] = useState<'home' | 'builder' | 'help' | 'users'>('home');
+  const [page, setPage] = useState<'home' | 'builder' | 'help' | 'users' | 'presentations'>('home');
   const canBuild = user.role === 'admin' || user.role === 'analyst';
   const navigate = (next: typeof page) => { setPage(next); window.scrollTo({top: 0, behavior: 'instant'}); };
-  const pages = [{id: 'home', label: 'Главная', icon: 'grid'}, {id: 'builder', label: 'Конструктор', icon: 'template'}, {id: 'users', label: 'Пользователи', icon: 'users'}, {id: 'help', label: 'Инструкция', icon: 'help'}] as const;
+  const pages = [{id: 'home', label: 'Главная', icon: 'grid'}, {id: 'builder', label: 'Конструктор', icon: 'template'}, {id: 'presentations', label: 'Презентации', icon: 'folder'}, {id: 'users', label: 'Пользователи', icon: 'users'}, {id: 'help', label: 'Инструкция', icon: 'help'}] as const;
   const visiblePages = pages.filter(p => (p.id !== 'builder' || canBuild) && (p.id !== 'users' || user.role === 'admin'));
   const [source, setSource] = useState<Source>('file');
   const [file, setFile] = useState<File | null>(null);
@@ -279,7 +279,7 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = 'report.pptx'; link.click();
       URL.revokeObjectURL(url);
-      setMessage('Презентация сформирована и сохранена');
+      setMessage('Презентация сформирована и сохранена в разделе «Презентации»');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Неизвестная ошибка'); }
     finally { setBusy(false); }
   }
@@ -291,7 +291,8 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
 
     <div className="account-footer"><Icon name="users"/><span className="account-identity">{user.login}<small>{roleLabels[user.role]}</small></span><button type="button" onClick={() => void logout()}>Выйти</button></div>
     </aside><main className="workspace" id="top"><div className="topbar"><span>Рабочее пространство <b>/</b> {pages.find(p => p.id === page)?.label}</span></div><div className="container">
-    {page === 'home' && !canBuild && <div className="page-enter"><header><h1>Рабочее пространство руководителя</h1><p>Просмотр опубликованных управленческих презентаций будет доступен после подключения истории презентаций.</p></header></div>}
+    {page === 'home' && !canBuild && <div className="page-enter"><header><h1>Рабочее пространство руководителя</h1><p>Просматривайте опубликованные управленческие презентации.</p><button type="button" className="hero-button" onClick={()=>navigate('presentations')}>Открыть презентации <Icon name="arrow"/></button></header></div>}
+    {page === 'presentations' && <PresentationsPage actor={user}/>}
     {page === 'users' && user.role === 'admin' && <UsersPage actor={user}/>}
     {page === 'home' && canBuild && <div className="page-enter"><header className="welcome-hero"><div className="hero-copy"><span className="hero-kicker">УПРАВЛЕНЧЕСКАЯ ОТЧЕТНОСТЬ</span><h1>Финансовые данные<br/>в готовую презентацию</h1><p>Автоматизированное формирование управленческих презентаций по финансовым данным организации.</p><button type="button" className="hero-button" onClick={() => navigate('builder')}>Создать презентацию <Icon name="arrow"/></button></div><div className="hero-art" aria-hidden="true"><div className="hero-sheet"><div className="hero-line"/><div className="hero-visual"><div className="hero-table">{[1,2,3,4,5,6].map(n => <i key={n}/>)}</div><div className="hero-bars">{[42,70,55,88,68].map((h,i) => <i key={i} style={{height: `${h}%`}}/>)}</div></div><div className="hero-line short"/></div></div></header>
     <h2 className="home-heading">Возможности приложения</h2><div className="feature-grid">{([{icon:'database',title:'Источники данных',text:'Загрузка CSV, XLSX, SQL и подключение к настроенной базе данных.'},{icon:'chart',title:'Финансовый анализ',text:'План-факт, динамика показателей и структура расходов.'},{icon:'template',title:'Гибкий конструктор',text:'Настройка состава, последовательности и оформления слайдов.'},{icon:'download',title:'Экспорт в PPTX',text:'Готовые таблицы и диаграммы с возможностью редактирования.'}] as const).map(f => <article className="feature-card" key={f.title}><span className="feature-icon"><Icon name={f.icon}/></span><h3>{f.title}</h3><p>{f.text}</p></article>)}</div>
@@ -433,3 +434,30 @@ function AuthGate() {
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><AuthGate /></React.StrictMode>);
+
+type HistoryItem = {id:number; title:string; author:string; user_id:number; slides:number; published:boolean; created_at:string};
+function PresentationsPage({actor}: {actor: Account}) {
+  const [items,setItems] = useState<HistoryItem[]>([]);
+  const [busy,setBusy] = useState(true);
+  const [error,setError] = useState('');
+  const [notice,setNotice] = useState('');
+  const canManage = actor.role !== 'manager';
+  async function request(path='', method='GET', body?:unknown) {
+    const r=await fetch('/api/presentations'+path,{method,headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(typeof e.detail==='string'?e.detail:'Не удалось выполнить действие');}
+    return r;
+  }
+  useEffect(()=>{let active=true; request().then(r=>r.json()).then(data=>{if(active)setItems(data);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[]);
+  async function action(item:HistoryItem, kind:'download'|'publish'|'delete') {
+    if(kind==='delete' && !window.confirm(`Удалить презентацию «${item.title}»?`))return;
+    setBusy(true);setError('');setNotice('');
+    try {
+      if(kind==='download'){
+        const r=await request(`/${item.id}/download`);const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download='report.pptx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      } else if(kind==='publish'){
+        const r=await request(`/${item.id}`,'PATCH',{published:!item.published});const updated=await r.json();setItems(old=>old.map(x=>x.id===item.id?{...x,published:updated.published}:x));setNotice(updated.published?'Презентация опубликована':'Публикация отменена');
+      } else {await request(`/${item.id}`,'DELETE');setItems(old=>old.filter(x=>x.id!==item.id));setNotice('Презентация удалена');}
+    }catch(e){setError(e instanceof Error?e.message:'Не удалось выполнить действие');}finally{setBusy(false);}
+  }
+  return <div className="page-enter"><header><h1>Презентации</h1><p>{canManage?'История сформированных презентаций и управление публикацией.':'Опубликованные управленческие презентации.'}</p></header><section className="history-panel"><h2><span className="feature-icon"><Icon name="folder"/></span> {canManage?'История презентаций':'Доступные презентации'}</h2>{error&&<p role="alert" className="status">{error}</p>}{notice&&<p role="status" className="users-notice">{notice}</p>}{!items.length?<div className="template-empty">{busy?'Загрузка...':error?'Не удалось загрузить список.': 'Нет доступных презентаций'}</div>:<div className="history-list">{items.map(item=><article className="history-item" key={item.id}><div className="history-info"><strong>{item.title}</strong><span>{item.author} · {new Date(item.created_at).toLocaleString('ru-RU')} · Слайдов: {item.slides}</span><span className={'history-status '+(item.published?'history-published':'')}>{item.published?'Опубликована':'Черновик'}</span></div><div className="history-actions"><button className="history-download" type="button" disabled={busy} onClick={()=>void action(item,'download')}><Icon name="download" size={18}/> Скачать PPTX</button>{canManage&&<><button className="history-publish" type="button" disabled={busy} onClick={()=>void action(item,'publish')}>{item.published?'Отменить публикацию':'Опубликовать'}</button><button className="history-delete" type="button" disabled={busy} onClick={()=>void action(item,'delete')}>Удалить</button></>}</div></article>)}</div>}</section></div>;
+}

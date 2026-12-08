@@ -22,6 +22,8 @@ from .database import init_db
 from .auth import router, bootstrap_admin, same_origin
 from .permissions import router as users_router, require_builder
 from .templates import router as templates_router
+from .presentations import router as presentations_router, save_presentation
+from .db_models import User
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -38,6 +40,7 @@ app = FastAPI(title="Генератор управленческих презе�
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(templates_router)
+app.include_router(presentations_router)
 
 class SqlRequest(BaseModel):
     database_url: str
@@ -75,7 +78,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
                         chart_type: str = Form("column"), style: str = Form("corporate"),
                         include_cover: bool = Form(True), subtitle: str = Form(""), author: str = Form(""),
                         report_type: str = Form("plan_fact"), period_end: str = Form(""), indicator: str = Form(""),
-                        one_chart_per_slide: bool = Form(False), slides_config: str = Form(""), unit: str = Form("rub"), decimals: int = Form(2)):
+                        one_chart_per_slide: bool = Form(False), slides_config: str = Form(""), unit: str = Form("rub"), decimals: int = Form(2), actor: User = Depends(require_builder)):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx", ".sql"}:
         raise HTTPException(422, "Допустимы CSV, XLSX и SQL-файлы")
@@ -91,7 +94,8 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
         try:
             configs = json.loads(slides_config) if slides_config else None
             dest = Path(folder) / "report.pptx"
-            await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs, unit, decimals), dest, incoming)
+            result = await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs, unit, decimals), dest, incoming)
+            await asyncio.to_thread(save_presentation, actor.id, title, dest, result.slides)
             # FileResponse needs the file until transmission completes. Copy to workspace and return it.
             from uuid import uuid4
             exported = app.state.workspace / f"{uuid4().hex}.pptx"
@@ -105,16 +109,20 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
             fail(exc)
 
 @app.post("/api/generate/sql", dependencies=[Depends(same_origin), Depends(require_builder)])
-async def generate_sql(payload: SqlRequest):
+async def generate_sql(payload: SqlRequest, actor: User = Depends(require_builder)):
     from uuid import uuid4
     dest = app.state.workspace / f"{uuid4().hex}.pptx"
     try:
-        await asyncio.to_thread(run_report, ReportOptions(payload.period, payload.title, payload.template, payload.chart_type,
+        result = await asyncio.to_thread(run_report, ReportOptions(payload.period, payload.title, payload.template, payload.chart_type,
                                                                payload.style, payload.include_cover, payload.subtitle, payload.author, payload.report_type, payload.period_end, payload.indicator, payload.one_chart_per_slide, payload.slides_config, payload.unit, payload.decimals),
                                 dest, None, payload.database_url, payload.query)
+        await asyncio.to_thread(save_presentation, actor.id, payload.title, dest, result.slides)
         from starlette.background import BackgroundTask
         return FileResponse(dest, filename="report.pptx", media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
                             background=BackgroundTask(lambda: dest.unlink(missing_ok=True)))
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
     except Exception as exc:
         dest.unlink(missing_ok=True)
         fail(exc)
