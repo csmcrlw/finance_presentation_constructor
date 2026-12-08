@@ -1,7 +1,7 @@
 """Application database, separate from the external financial data source."""
 import os
 from functools import lru_cache
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 class Base(DeclarativeBase):
@@ -19,7 +19,12 @@ def session():
 
 def init_db():
     from . import db_models
-    Base.metadata.create_all(engine())
+    with engine().begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(20261208)"))
+        Base.metadata.create_all(conn)
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email)"))
 
 if __name__ == '__main__':
     init_db()

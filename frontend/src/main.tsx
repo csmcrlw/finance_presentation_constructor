@@ -331,53 +331,59 @@ function UsersPage({actor}: {actor: Account}) {
 }
 
 function AuthGate() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const [token] = useState(params.get('token') || '');
+  const [mode, setMode] = useState(params.get('action') === 'verify' ? 'verify' : params.get('action') === 'reset' ? 'reset' : 'login');
   const [user, setUser] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
-  const [register, setRegister] = useState(false);
   const [login, setLogin] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    let active = true;
-    fetch('/api/auth/me').then(async r => {
-      if (!active) return;
-      if (r.ok) setUser(await r.json());
-      else if (r.status !== 401) setError('Не удалось проверить сессию');
-    }).catch(() => {if (active) setError('Сервер недоступен');}).finally(() => {if (active) setLoading(false);});
-    return () => {active = false;};
+    fetch('/api/auth/me').then(async r => {if (r.ok) setUser(await r.json());}).catch(() => setError('Сервер недоступен')).finally(() => setLoading(false));
   }, []);
+  function switchMode(next: string) {setMode(next);setError('');setNotice('');setPassword('');setConfirm('');}
   async function submit(e: React.FormEvent) {
-    e.preventDefault(); setError('');
-    if (register && password !== confirm) {setError('Пароли не совпадают'); return;}
+    e.preventDefault();setError('');setNotice('');
+    if (['register','reset'].includes(mode) && password !== confirm) {setError('Пароли не совпадают');return;}
     setBusy(true);
     try {
-      const r = await fetch('/api/auth/' + (register ? 'register' : 'login'), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({login,password})});
+      const endpoint = mode === 'forgot' ? 'request-link?purpose=reset' : mode === 'resend' ? 'request-link?purpose=verify' : mode === 'verify' ? 'verify-email' : mode === 'reset' ? 'reset-password' : mode;
+      const r = await fetch('/api/auth/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login,email,password,token})});
       const data = await r.json();
       if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Проверьте введенные данные');
-      setUser(data); setPassword(''); setConfirm('');
-    } catch(e) {setError(e instanceof Error ? e.message : 'Ошибка входа');}
-    finally {setBusy(false);}
+      if (mode === 'login') setUser(data);
+      else if (mode === 'register') switchMode('registered');
+      else if (mode === 'verify') {switchMode('verified');window.history.replaceState(null,'',window.location.pathname);}
+      else {if (mode === 'reset') setUser(null);const message = mode === 'reset' ? 'Пароль изменен. Войдите снова.' : 'Если адрес подходит, письмо будет отправлено.'; switchMode('login');setNotice(message);window.history.replaceState(null,'',window.location.pathname);}
+      setPassword('');setConfirm('');
+    } catch(e) {setError(e instanceof Error ? e.message : 'Ошибка запроса');} finally {setBusy(false);}
   }
-  async function logout() {
-    try {
-      const r = await fetch('/api/auth/logout', {method:'POST'});
-      if (!r.ok) throw new Error();
-      setUser(null); setError(''); setLogin(''); setRegister(false);
-    } catch {window.alert('Не удалось завершить сессию. Повторите попытку.');}
-  }
+  async function logout() {try {const r = await fetch('/api/auth/logout',{method:'POST'});if (!r.ok) throw new Error();setUser(null);switchMode('login');} catch {window.alert('Не удалось завершить сессию');}}
   if (loading) return <div className="auth-screen">Проверка сессии...</div>;
-  if (user) return <App user={user} logout={logout}/>;
+  if (user && !['verify','reset'].includes(mode)) return <App user={user} logout={logout}/>;
+  if (mode === 'registered' || mode === 'verified') return <div className="auth-screen"><div className="auth-card auth-success" role="status">
+    <span className="auth-success-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{mode === 'registered' ? <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></> : <><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></>}</svg></span>
+    <h1>{mode === 'registered' ? 'Подтвердите электронную почту' : 'Почта подтверждена'}</h1>
+    {mode === 'registered' ? <><p>Мы отправили письмо со ссылкой для подтверждения регистрации на адрес <strong>{email.trim()}</strong>.</p><p>Перейдите по ссылке в письме, чтобы активировать учетную запись. Если письмо не пришло, проверьте папку «Спам».</p></> : <p>Учетная запись успешно активирована. Теперь вы можете войти в систему.</p>}
+    <button className="auth-submit" type="button" onClick={()=>switchMode('login')}>Перейти ко входу</button>
+    {mode === 'registered' && <button className="auth-switch" type="button" onClick={()=>switchMode('resend')}>Отправить письмо повторно</button>}
+  </div></div>;
+  const titles: Record<string,string> = {login:'Вход в систему',register:'Регистрация',forgot:'Восстановление пароля',resend:'Подтверждение почты',verify:'Подтвердите почту',reset:'Новый пароль'};
   return <div className="auth-screen"><form className="auth-card" onSubmit={submit}>
-    <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span>
-    <h1>{register ? 'Регистрация' : 'Вход в систему'}</h1><p>Конструктор презентаций</p>
-    <label>Логин<input autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} minLength={3} maxLength={64} required/></label>
-    <label>Пароль<input type="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} minLength={register ? 8 : 1} maxLength={128} required/></label>
-    {register && <label>Подтвердите пароль<input type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required/></label>}
-    {error && <p role="alert" className="auth-error">{error}</p>}
-    <button className="auth-submit" disabled={busy} type="submit">{busy ? 'Подождите...' : register ? 'Зарегистрироваться' : 'Войти'}</button>
-    <button className="auth-switch" type="button" disabled={busy} onClick={() => {setRegister(!register);setError('');setPassword('');setConfirm('');}}>{register ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться'}</button>
+    <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><h1>{titles[mode]}</h1><p>Конструктор презентаций</p>
+    {['login','register'].includes(mode) && <label>{mode === 'login' ? 'Логин или email' : 'Логин'}<input autoComplete="username" value={login} onChange={e=>setLogin(e.target.value)} minLength={3} maxLength={mode === 'login' ? 254 : 64} required/></label>}
+    {['register','forgot','resend'].includes(mode) && <label>Электронная почта<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254} required/></label>}
+    {['login','register','reset'].includes(mode) && <label>Пароль<input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e=>setPassword(e.target.value)} minLength={mode === 'login' ? 1 : 8} maxLength={128} required/></label>}
+    {['register','reset'].includes(mode) && <label>Подтвердите пароль<input type="password" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/></label>}
+    {error && <p role="alert" className="auth-error">{error}</p>}{notice && <p role="status" className="auth-notice">{notice}</p>}
+    <button className="auth-submit" disabled={busy} type="submit">{busy ? 'Подождите...' : mode === 'login' ? 'Войти' : mode === 'register' ? 'Зарегистрироваться' : mode === 'verify' ? 'Подтвердить' : mode === 'reset' ? 'Сохранить пароль' : 'Отправить письмо'}</button>
+    <button className="auth-switch" type="button" disabled={busy} onClick={()=>switchMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Нет аккаунта? Зарегистрироваться' : 'Вернуться ко входу'}</button>
+    {mode === 'login' && <><button className="auth-switch" type="button" disabled={busy} onClick={()=>switchMode('forgot')}>Забыли пароль?</button><button className="auth-switch" type="button" disabled={busy} onClick={()=>switchMode('resend')}>Повторить письмо подтверждения</button></>}
   </form></div>;
 }
 

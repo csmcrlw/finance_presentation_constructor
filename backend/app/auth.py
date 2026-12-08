@@ -10,7 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
 from sqlalchemy.exc import IntegrityError
 from .database import session
-from .db_models import User, Session
+from .db_models import User, Session, EmailToken
+from email_validator import validate_email, EmailNotValidError
+from .mailer import send_link
+from sqlalchemy import or_
 
 router = APIRouter(prefix='/api/auth')
 passwords = PasswordHasher()
@@ -18,8 +21,37 @@ COOKIE = 'presentation_session'
 TTL = 7 * 24 * 3600
 
 class Credentials(BaseModel):
-    login: str = Field(min_length=3, max_length=64)
+    login: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+class Registration(Credentials):
+    email: str = Field(max_length=254)
+
+class EmailRequest(BaseModel):
+    email: str = Field(max_length=254)
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=128)
+
+class ResetRequest(TokenRequest):
+    password: str = Field(min_length=8, max_length=128)
+
+def normalize_email(value):
+    try:
+        return validate_email(value.strip(), check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        raise HTTPException(422, 'Некорректный email')
+
+def send_token(db, user, purpose):
+    now = datetime.now(timezone.utc)
+    existing = db.scalar(select(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == purpose, EmailToken.expires_at > now + timedelta(minutes=29)))
+    if existing:
+        return
+    db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == purpose))
+    token = secrets.token_urlsafe(32)
+    db.add(EmailToken(user_id=user.id, token_hash=digest(token), purpose=purpose, expires_at=now + timedelta(minutes=30)))
+    send_link(user.email, purpose, token)
+    db.commit()
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -73,29 +105,32 @@ def issue_session(db, user, request, response):
     return public(user)
 
 @router.post('/register', dependencies=[Depends(same_origin)])
-def register(payload: Credentials, request: Request, response: Response):
+def register(payload: Registration, request: Request, response: Response):
     login = payload.login.lower()
     validate_credentials(login, payload.password)
     with session() as db:
-        user = User(login=login, password_hash=passwords.hash(payload.password), role='analyst')
+        user = User(login=login, email=normalize_email(payload.email), password_hash=passwords.hash(payload.password), role='analyst')
         db.add(user)
         try:
             db.flush()
         except IntegrityError:
             db.rollback()
-            raise HTTPException(409, 'Логин уже занят')
-        return issue_session(db, user, request, response)
+            raise HTTPException(409, 'Логин или email уже занят')
+        send_token(db, user, 'verify')
+        return {'status': 'verification_required'}
 
 @router.post('/login', dependencies=[Depends(same_origin)])
 def login(payload: Credentials, request: Request, response: Response):
     with session() as db:
-        user = db.scalar(select(User).where(User.login == payload.login.lower()))
+        user = db.scalar(select(User).where(or_(User.login == payload.login.lower(), User.email == payload.login.strip().lower())))
         try:
             valid = user is not None and passwords.verify(user.password_hash, payload.password)
         except (VerificationError, InvalidHashError):
             valid = False
         if not valid:
             raise HTTPException(401, 'Неверный логин или пароль')
+        if user.email and not user.email_verified:
+            raise HTTPException(403, 'Подтвердите электронную почту')
         return issue_session(db, user, request, response)
 
 @router.get('/me')
@@ -110,4 +145,40 @@ def logout(request: Request, response: Response):
             db.execute(delete(Session).where(Session.token_hash == digest(token)))
             db.commit()
     response.delete_cookie(COOKIE, path='/')
+    return {'status': 'ok'}
+
+@router.post('/request-link', dependencies=[Depends(same_origin)])
+def request_link(payload: EmailRequest, purpose: str = 'reset'):
+    if purpose not in ('verify', 'reset'):
+        raise HTTPException(422, 'Недопустимое действие')
+    email = normalize_email(payload.email)
+    with session() as db:
+        user = db.scalar(select(User).where(User.email == email).with_for_update())
+        if user and ((purpose == 'verify' and not user.email_verified) or (purpose == 'reset' and user.email_verified)):
+            send_token(db, user, purpose)
+    return {'status': 'ok'}
+
+def consume(db, token, purpose):
+    row = db.scalar(select(EmailToken).where(EmailToken.token_hash == digest(token), EmailToken.purpose == purpose, EmailToken.expires_at > datetime.now(timezone.utc)).with_for_update())
+    if not row:
+        raise HTTPException(400, 'Ссылка недействительна или устарела')
+    user = db.get(User, row.user_id)
+    db.delete(row)
+    return user
+
+@router.post('/verify-email', dependencies=[Depends(same_origin)])
+def verify_email(payload: TokenRequest):
+    with session() as db:
+        user = consume(db, payload.token, 'verify')
+        user.email_verified = True
+        db.commit()
+    return {'status': 'ok'}
+
+@router.post('/reset-password', dependencies=[Depends(same_origin)])
+def reset_password(payload: ResetRequest):
+    with session() as db:
+        user = consume(db, payload.token, 'reset')
+        user.password_hash = passwords.hash(payload.password)
+        db.execute(delete(Session).where(Session.user_id == user.id))
+        db.commit()
     return {'status': 'ok'}
