@@ -88,9 +88,11 @@ function PeriodPicker({ value, onChange }: { value: string; onChange: (value: st
 }
 
 function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
-  const [page, setPage] = useState<'home' | 'builder' | 'help'>('home');
+  const [page, setPage] = useState<'home' | 'builder' | 'help' | 'users'>('home');
+  const canBuild = user.role === 'admin' || user.role === 'analyst';
   const navigate = (next: typeof page) => { setPage(next); window.scrollTo({top: 0, behavior: 'instant'}); };
-  const pages = [{id: 'home', label: 'Главная', icon: 'grid'}, {id: 'builder', label: 'Конструктор', icon: 'template'}, {id: 'help', label: 'Инструкция', icon: 'help'}] as const;
+  const pages = [{id: 'home', label: 'Главная', icon: 'grid'}, {id: 'builder', label: 'Конструктор', icon: 'template'}, {id: 'users', label: 'Пользователи', icon: 'users'}, {id: 'help', label: 'Инструкция', icon: 'help'}] as const;
+  const visiblePages = pages.filter(p => (p.id !== 'builder' || canBuild) && (p.id !== 'users' || user.role === 'admin'));
   const [source, setSource] = useState<Source>('file');
   const [file, setFile] = useState<File | null>(null);
   const [slideSpecs, setSlideSpecs] = useState<SlideSpec[]>([
@@ -238,16 +240,18 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
   }
   return <div className="app-shell"><aside className="sidebar">
     <button type="button" className="brand" onClick={() => navigate('home')}><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span className="brand-copy"><span>Конструктор<br/>презентаций</span><small>Финансовая отчетность</small></span></button>
-    <button type="button" className="create-button" onClick={() => navigate('builder')}><Icon name="plus" size={18}/> Создать презентацию</button>
+    {canBuild && <button type="button" className="create-button" onClick={() => navigate('builder')}><Icon name="plus" size={18}/> Создать презентацию</button>}
     <p className="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</p>
-    <nav aria-label="Разделы приложения">{pages.map(p => <button type="button" key={p.id} className={page === p.id ? 'nav-active' : ''} aria-current={page === p.id ? 'page' : undefined} onClick={() => navigate(p.id)}><Icon name={p.icon}/>{p.label}</button>)}</nav>
+    <nav aria-label="Разделы приложения">{visiblePages.map(p => <button type="button" key={p.id} className={page === p.id ? 'nav-active' : ''} aria-current={page === p.id ? 'page' : undefined} onClick={() => navigate(p.id)}><Icon name={p.icon}/>{p.label}</button>)}</nav>
 
-    <div className="account-footer"><Icon name="users"/><span>{user.login}</span><button type="button" onClick={() => void logout()}>Выйти</button></div>
+    <div className="account-footer"><Icon name="users"/><span className="account-identity">{user.login}<small>{roleLabels[user.role]}</small></span><button type="button" onClick={() => void logout()}>Выйти</button></div>
     </aside><main className="workspace" id="top"><div className="topbar"><span>Рабочее пространство <b>/</b> {pages.find(p => p.id === page)?.label}</span></div><div className="container">
-    {page === 'home' && <div className="page-enter"><header className="welcome-hero"><div className="hero-copy"><span className="hero-kicker">УПРАВЛЕНЧЕСКАЯ ОТЧЕТНОСТЬ</span><h1>Финансовые данные<br/>в готовую презентацию</h1><p>Автоматизированное формирование управленческих презентаций по финансовым данным организации.</p><button type="button" className="hero-button" onClick={() => navigate('builder')}>Создать презентацию <Icon name="arrow"/></button></div><div className="hero-art" aria-hidden="true"><div className="hero-sheet"><div className="hero-line"/><div className="hero-visual"><div className="hero-table">{[1,2,3,4,5,6].map(n => <i key={n}/>)}</div><div className="hero-bars">{[42,70,55,88,68].map((h,i) => <i key={i} style={{height: `${h}%`}}/>)}</div></div><div className="hero-line short"/></div></div></header>
+    {page === 'home' && !canBuild && <div className="page-enter"><header><h1>Рабочее пространство руководителя</h1><p>Просмотр опубликованных управленческих презентаций будет доступен после подключения истории презентаций.</p></header></div>}
+    {page === 'users' && user.role === 'admin' && <UsersPage actor={user}/>}
+    {page === 'home' && canBuild && <div className="page-enter"><header className="welcome-hero"><div className="hero-copy"><span className="hero-kicker">УПРАВЛЕНЧЕСКАЯ ОТЧЕТНОСТЬ</span><h1>Финансовые данные<br/>в готовую презентацию</h1><p>Автоматизированное формирование управленческих презентаций по финансовым данным организации.</p><button type="button" className="hero-button" onClick={() => navigate('builder')}>Создать презентацию <Icon name="arrow"/></button></div><div className="hero-art" aria-hidden="true"><div className="hero-sheet"><div className="hero-line"/><div className="hero-visual"><div className="hero-table">{[1,2,3,4,5,6].map(n => <i key={n}/>)}</div><div className="hero-bars">{[42,70,55,88,68].map((h,i) => <i key={i} style={{height: `${h}%`}}/>)}</div></div><div className="hero-line short"/></div></div></header>
     <h2 className="home-heading">Возможности приложения</h2><div className="feature-grid">{([{icon:'database',title:'Источники данных',text:'Загрузка CSV, XLSX, SQL и подключение к настроенной базе данных.'},{icon:'chart',title:'Финансовый анализ',text:'План-факт, динамика показателей и структура расходов.'},{icon:'template',title:'Гибкий конструктор',text:'Настройка состава, последовательности и оформления слайдов.'},{icon:'download',title:'Экспорт в PPTX',text:'Готовые таблицы и диаграммы с возможностью редактирования.'}] as const).map(f => <article className="feature-card" key={f.title}><span className="feature-icon"><Icon name={f.icon}/></span><h3>{f.title}</h3><p>{f.text}</p></article>)}</div>
     <h2 className="home-heading">Как это работает</h2><div className="workflow">{['Загрузите финансовые данные','Настройте содержание и оформление','Получите готовую презентацию'].map((t,i) => <div key={t}><span>{i+1}</span>{t}</div>)}</div></div>}
-    <div className="builder-page" hidden={page !== 'builder'}><header><h1>Конструктор презентаций</h1><p>Загрузите данные и настройте содержание документа.</p></header>
+    {canBuild && <div className="builder-page" hidden={page !== 'builder'}><header><h1>Конструктор презентаций</h1><p>Загрузите данные и настройте содержание документа.</p></header>
     <form onSubmit={generate}><div className="config-import"><span>Начните с новых настроек или</span><label className="import-button"><Icon name="folder" size={18}/> Загрузите конфигурацию (JSON)<input type="file" accept=".json,application/json" disabled={busy || previewBusy} onChange={e => {const selected = e.target.files?.[0]; e.target.value = ''; if (selected) void loadConfig(selected);}} /></label>{configMessage && <p role="status">{configMessage}</p>}</div><section id="source"><h2><span className="feature-icon"><Icon name="database"/></span> Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('file'); resetPreview();}}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('sql'); resetPreview();}}>Подключение SQL</button></div>
       <div className="source-content" hidden={source !== 'file'}><label className="upload-zone">Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" disabled={previewBusy} onChange={e => {setFile(e.target.files?.[0] ?? null); resetPreview();}} required={source === 'file'} /></label></div>{source === 'sql' && <div className="source-content"><p className="hint">Используется подключение, настроенное на сервере.</p><label>SQL-запрос (только SELECT)<textarea value={query} disabled={previewBusy} onChange={e => {setQuery(e.target.value); resetPreview();}} rows={3} required /></label></div>}
       {source === 'file' && <p className="hint">Максимальный размер файла: 100 МБ</p>}
@@ -288,10 +292,43 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
       <button className="primary" disabled={busy || previewBusy || slideSpecs.length === 0} type="submit">{busy ? <span className="spinner" aria-hidden="true"/> : <Icon name="download" size={19}/>}{busy ? 'Формирование...' : 'Сформировать и скачать PPTX'}</button></div>
       {configMessage && <p role="status" className="status">{configMessage}</p>}
       {message && <p role="status" className="status">{message}</p>}
-    </form></div>{page === 'help' && <div className="page-enter"><header><h1>Инструкция</h1><p>Подготовка данных и формирование презентации.</p></header><section><h2><span className="feature-icon"><Icon name="database"/></span> Исходные данные</h2><p>Поддерживаются CSV, XLSX (первый лист) и SQL-файлы до 100 МБ. Для подключения SQL используется база, настроенная на сервере.</p><p>Обязательные поля: period (ГГГГ-ММ), category, plan, fact. Для анализа расходов укажите kind=expense. Денежные значения должны быть в рублях.</p></section><section id="help"><h2><span className="feature-icon"><Icon name="help"/></span> Как пользоваться</h2><p>Выберите источник и проверьте данные. Настройте оформление, добавьте аналитические слайды и скачайте PPTX. Конфигурацию можно сохранить в JSON для повторного использования.</p><p>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</p></section><button type="button" className="hero-button" onClick={() => navigate('builder')}>Перейти в конструктор <Icon name="arrow"/></button></div>}</div></main></div>;
+    </form></div>}{page === 'help' && <div className="page-enter"><header><h1>Инструкция</h1><p>Подготовка данных и формирование презентации.</p></header><section><h2><span className="feature-icon"><Icon name="database"/></span> Исходные данные</h2><p>Поддерживаются CSV, XLSX (первый лист) и SQL-файлы до 100 МБ. Для подключения SQL используется база, настроенная на сервере.</p><p>Обязательные поля: period (ГГГГ-ММ), category, plan, fact. Для анализа расходов укажите kind=expense. Денежные значения должны быть в рублях.</p></section><section id="help"><h2><span className="feature-icon"><Icon name="help"/></span> Как пользоваться</h2><p>Выберите источник и проверьте данные. Настройте оформление, добавьте аналитические слайды и скачайте PPTX. Конфигурацию можно сохранить в JSON для повторного использования.</p><p>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</p></section>{canBuild && <button type="button" className="hero-button" onClick={() => navigate('builder')}>Перейти в конструктор <Icon name="arrow"/></button>}</div>}</div></main></div>;
 }
 
-type Account = {id: number; login: string; role: string};
+type Role = 'admin' | 'analyst' | 'manager';
+type Account = {id: number; login: string; role: Role};
+const roleLabels: Record<Role, string> = {admin: 'Администратор', analyst: 'Аналитик', manager: 'Руководитель'};
+
+function UsersPage({actor}: {actor: Account}) {
+  const [users, setUsers] = useState<Account[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [drafts, setDrafts] = useState<Record<number, Role>>({});
+  const [notice, setNotice] = useState('');
+  async function refresh() {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const r = await fetch('/api/users');
+      if (!r.ok) throw new Error('Не удалось получить список пользователей');
+      setUsers(await r.json()); setDrafts({});
+    } catch(e) {setError(e instanceof Error ? e.message : 'Ошибка запроса');}
+    finally {setBusy(false);}
+  }
+  useEffect(() => {void refresh();}, []);
+  async function changeRole(id: number, role: Role) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const r = await fetch(`/api/users/${id}/role`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({role})});
+      const data = await r.json();
+      if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Не удалось изменить роль');
+      setUsers(old => old.map(u => u.id === id ? data : u));
+      setDrafts(old => ({...old, [id]: data.role}));
+      setNotice('Роль успешно сохранена');
+    } catch(e) {setError(e instanceof Error ? e.message : 'Ошибка запроса');}
+    finally {setBusy(false);}
+  }
+  return <div className="page-enter"><header><h1>Пользователи</h1><p>Управление ролями и правами доступа.</p></header><section className="users-panel"><div className="users-heading"><h2>Учетные записи</h2><button className="users-refresh" type="button" disabled={busy} onClick={() => void refresh()}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 13-3l2 3M4 15l2 3a8 8 0 0 0 13-3"/></svg>Обновить список</button></div>{error && <p role="alert" className="status">{error}</p>}{notice && <p role="status" className="users-notice">{notice}</p>}<div className="users-table-wrap"><table className="users-table"><thead><tr><th>Логин</th><th>Роль</th><th>Действие</th></tr></thead><tbody>{users.map(u => <tr key={u.id}><td><strong>{u.login}</strong>{u.id === actor.id && <span className="users-self">Вы</span>}</td><td><select aria-label={`Роль пользователя ${u.login}`} value={drafts[u.id] ?? u.role} disabled={busy || u.id === actor.id} onChange={e => setDrafts(old => ({...old, [u.id]: e.target.value as Role}))}>{(Object.keys(roleLabels) as Role[]).map(role => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></td><td><button className="users-save" type="button" disabled={busy || u.id === actor.id || (drafts[u.id] ?? u.role) === u.role} onClick={() => void changeRole(u.id, drafts[u.id] ?? u.role)}>Сохранить</button></td></tr>)}</tbody></table></div></section></div>;
+}
 
 function AuthGate() {
   const [user, setUser] = useState<Account | null>(null);

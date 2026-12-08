@@ -19,7 +19,8 @@ from .models import ReportOptions
 from .orchestrator import run_report
 
 from .database import init_db
-from .auth import router, bootstrap_admin, current_user, same_origin
+from .auth import router, bootstrap_admin, same_origin
+from .permissions import router as users_router, require_builder
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Генератор управленческих презентаций", lifespan=lifespan)
 
 app.include_router(router)
+app.include_router(users_router)
 
 class SqlRequest(BaseModel):
     database_url: str
@@ -65,7 +67,7 @@ def fail(exc: Exception):
 def health():
     return {"status": "ok"}
 
-@app.post("/api/generate/file", dependencies=[Depends(same_origin), Depends(current_user)])
+@app.post("/api/generate/file", dependencies=[Depends(same_origin), Depends(require_builder)])
 async def generate_file(file: UploadFile = File(...), period: str = Form(...),
                         title: str = Form("Управленческая презентация"), template: str = Form("standard"),
                         chart_type: str = Form("column"), style: str = Form("corporate"),
@@ -100,7 +102,7 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
         except Exception as exc:
             fail(exc)
 
-@app.post("/api/generate/sql", dependencies=[Depends(same_origin), Depends(current_user)])
+@app.post("/api/generate/sql", dependencies=[Depends(same_origin), Depends(require_builder)])
 async def generate_sql(payload: SqlRequest):
     from uuid import uuid4
     dest = app.state.workspace / f"{uuid4().hex}.pptx"
@@ -122,7 +124,7 @@ def preview(frame):
             "categories": sorted(frame.category.unique().tolist()),
             "expenses": sorted(frame.loc[frame.kind == "expense", "category"].unique().tolist())}
 
-@app.post("/api/preview/file", dependencies=[Depends(same_origin), Depends(current_user)])
+@app.post("/api/preview/file", dependencies=[Depends(same_origin), Depends(require_builder)])
 async def preview_file(file: UploadFile = File(...)):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in {".csv", ".xlsx", ".sql"}:
@@ -148,7 +150,7 @@ class PreviewSql(BaseModel):
     database_url: str
     query: str
 
-@app.post("/api/preview/sql", dependencies=[Depends(same_origin), Depends(current_user)])
+@app.post("/api/preview/sql", dependencies=[Depends(same_origin), Depends(require_builder)])
 async def preview_sql(payload: PreviewSql):
     try:
         return await asyncio.to_thread(lambda: preview(load_sql(payload.database_url, payload.query)))

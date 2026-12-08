@@ -73,3 +73,23 @@ button, input, select, textarea, input::file-selector-button { font-family: inhe
 .account-footer { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 16px 0; color: #dce5dc; border-top: 1px solid #465047; }
 .account-footer span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .account-footer button { background: transparent; color: #dce5dc; border: 1px solid #657367; border-radius: 6px; padding: 6px; cursor: pointer; }
+
+.account-identity { min-width: 0; overflow-wrap: anywhere; }
+.account-identity small { display: block; font-size: 12px; color: #b6c3b8; font-weight: 400; }
+.users-table-wrap { overflow-x: auto; margin-top: 16px; }
+.users-table { width: 100%; border-collapse: collapse; text-align: left; }
+.users-table th, .users-table td { padding: 12px; border-bottom: 1px solid #e0e5df; }
+.users-table select { width: 100%; min-width: 150px; }
+
+/* User management controls */
+.users-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.container .users-panel .users-heading h2 { margin:0; }
+.users-refresh,.users-save { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:9px 14px; border-radius:8px; min-height:38px; cursor:pointer; transition:background .15s; }
+.users-refresh { background:#fff; color:#456333; border:1px solid #cbd9c1; }
+.users-save { background:#54763f; color:#fff; border:1px solid #54763f; }
+.users-save:disabled,.users-refresh:disabled { background:#f0f2ee; color:#788378; border-color:#e0e5df; cursor:not-allowed; }
+.users-table th { background:#f5f7f3; color:#626e65; font-weight:600; }
+.users-table select { appearance:none; font:inherit; border:1px solid #cbd5c9; border-radius:8px; padding:9px 34px 9px 12px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2354763f' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; max-width:240px; cursor:pointer; }
+.users-table select:disabled { background-color:#f0f2ee; cursor:not-allowed; }
+.users-self { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:12px; background:#edf3e7; color:#456333; font-size:12px; }
+.container .users-panel .users-notice { color:#456333; margin:12px 0; }
