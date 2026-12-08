@@ -134,6 +134,12 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [configMessage, setConfigMessage] = useState('');
+  type SavedTemplate = {id: number; user_id: number; name: string; updated_at: string; config: {version: number; title: string; style: string; include_cover: boolean; subtitle: string; author: string; unit: string; decimals: number; slides: Omit<SlideSpec, 'id'>[]}};
+  const [templates, setTemplates] = useState<SavedTemplate[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<number | null>(null);
+  const [loadedTemplate, setLoadedTemplate] = useState<number | null>(null);
+  const [templateName, setTemplateName] = useState('');
+  const [templateBusy, setTemplateBusy] = useState(false);
   function saveConfig() {
     const config = {version: 1, title, style, include_cover: includeCover, subtitle, author, unit, decimals,
       slides: slideSpecs.map(({id, ...slide}) => slide)};
@@ -167,8 +173,47 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
       setUnit(importedUnit); setDecimals(importedDecimals);
       setTitle(config.title); setStyle(config.style); setIncludeCover(config.include_cover);
       setSubtitle(config.subtitle); setAuthor(config.author); setSlideSpecs(slides); setExpanded(slides[0].id);
+      setSelectedTemplate(null); setLoadedTemplate(null); setTemplateName('');
       setConfigMessage('Конфигурация загружена');
     } catch (error) { setConfigMessage(error instanceof Error ? error.message : 'Не удалось загрузить конфигурацию'); }
+  }
+  async function templateRequest(path = '', method = 'GET', body?: unknown) {
+    const r = await fetch('/api/templates'+path, {method, headers: {'Content-Type':'application/json'}, ...(body === undefined ? {} : {body: JSON.stringify(body)})});
+    const data = await r.json();
+    if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Проверьте название и настройки шаблона');
+    return data;
+  }
+  async function refreshTemplates() {
+    setTemplateBusy(true);
+    try { const items: SavedTemplate[] = await templateRequest(); setTemplates(items); setSelectedTemplate(old => items.some(t=>t.id===old) ? old : null); setLoadedTemplate(old => items.some(t=>t.id===old) ? old : null); }
+    catch(e) { setConfigMessage(e instanceof Error ? e.message : 'Не удалось загрузить шаблоны'); }
+    finally { setTemplateBusy(false); }
+  }
+  useEffect(() => { if (page === 'builder' && canBuild) void refreshTemplates(); }, [page, canBuild]);
+  function loadTemplate() {
+    const item = templates.find(t => t.id === selectedTemplate);
+    if (!item || !window.confirm('Заменить текущие настройки презентации выбранным шаблоном?')) return;
+    const c = item.config;
+    setTitle(c.title); setStyle(c.style); setIncludeCover(c.include_cover); setSubtitle(c.subtitle); setAuthor(c.author);
+    setUnit(c.unit); setDecimals(c.decimals); setSlideSpecs(c.slides.map((slide,i) => ({...slide,id:i+1}))); setExpanded(1);
+    setLoadedTemplate(item.id); setTemplateName(item.name); setConfigMessage('Шаблон загружен');
+  }
+  async function saveTemplate(update: boolean) {
+    if (update && (loadedTemplate === null || !window.confirm('Перезаписать выбранный шаблон текущими настройками?'))) return;
+    setTemplateBusy(true); setConfigMessage('');
+    try {
+      const config = {version:1,title,style,include_cover:includeCover,subtitle,author,unit,decimals,slides:slideSpecs.map(({id,...slide})=>slide)};
+      const item: SavedTemplate = await templateRequest(update ? '/'+loadedTemplate : '', update ? 'PUT' : 'POST', {name:templateName,config});
+      setTemplates(old => [item,...old.filter(t=>t.id!==item.id)]); setSelectedTemplate(item.id); setLoadedTemplate(item.id); setTemplateName(item.name); setConfigMessage('Шаблон сохранен');
+    } catch(e) {setConfigMessage(e instanceof Error ? e.message : 'Не удалось сохранить шаблон');}
+    finally {setTemplateBusy(false);}
+  }
+  async function deleteTemplate() {
+    if (selectedTemplate === null || !window.confirm('Удалить выбранный шаблон?')) return;
+    setTemplateBusy(true);
+    try { await templateRequest('/'+selectedTemplate,'DELETE'); setTemplates(old=>old.filter(t=>t.id!==selectedTemplate)); if (loadedTemplate===selectedTemplate) {setLoadedTemplate(null); setTemplateName('');} setSelectedTemplate(null); setConfigMessage('Шаблон удален'); }
+    catch(e) {setConfigMessage(e instanceof Error ? e.message : 'Не удалось удалить шаблон');}
+    finally {setTemplateBusy(false);}
   }
   type Preview = {count: number; rows: Record<string, string | number>[]; periods: string[]; categories: string[]; expenses: string[]};
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -252,7 +297,7 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
     <h2 className="home-heading">Возможности приложения</h2><div className="feature-grid">{([{icon:'database',title:'Источники данных',text:'Загрузка CSV, XLSX, SQL и подключение к настроенной базе данных.'},{icon:'chart',title:'Финансовый анализ',text:'План-факт, динамика показателей и структура расходов.'},{icon:'template',title:'Гибкий конструктор',text:'Настройка состава, последовательности и оформления слайдов.'},{icon:'download',title:'Экспорт в PPTX',text:'Готовые таблицы и диаграммы с возможностью редактирования.'}] as const).map(f => <article className="feature-card" key={f.title}><span className="feature-icon"><Icon name={f.icon}/></span><h3>{f.title}</h3><p>{f.text}</p></article>)}</div>
     <h2 className="home-heading">Как это работает</h2><div className="workflow">{['Загрузите финансовые данные','Настройте содержание и оформление','Получите готовую презентацию'].map((t,i) => <div key={t}><span>{i+1}</span>{t}</div>)}</div></div>}
     {canBuild && <div className="builder-page" hidden={page !== 'builder'}><header><h1>Конструктор презентаций</h1><p>Загрузите данные и настройте содержание документа.</p></header>
-    <form onSubmit={generate}><div className="config-import"><span>Начните с новых настроек или</span><label className="import-button"><Icon name="folder" size={18}/> Загрузите конфигурацию (JSON)<input type="file" accept=".json,application/json" disabled={busy || previewBusy} onChange={e => {const selected = e.target.files?.[0]; e.target.value = ''; if (selected) void loadConfig(selected);}} /></label>{configMessage && <p role="status">{configMessage}</p>}</div><section id="source"><h2><span className="feature-icon"><Icon name="database"/></span> Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('file'); resetPreview();}}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('sql'); resetPreview();}}>Подключение SQL</button></div>
+    <form onSubmit={generate}><section className="template-panel"><div className="template-heading"><h2><span className="feature-icon"><Icon name="folder"/></span> Сохраненные шаблоны</h2></div><p className="hint">Загрузите настройки ранее созданной презентации. Исходные данные не сохраняются.</p>{templates.length ? <div className="template-controls"><select aria-label="Выбрать шаблон" value={selectedTemplate ?? ''} disabled={templateBusy || busy || previewBusy} onChange={e=>setSelectedTemplate(e.target.value ? Number(e.target.value):null)}><option value="">Выберите шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name} · {new Date(t.updated_at).toLocaleDateString('ru-RU')}{user.role==='admin' ? ` · ID пользователя ${t.user_id}` : ''}</option>)}</select>{selectedTemplate!==null && <><button type="button" disabled={templateBusy || busy || previewBusy} onClick={loadTemplate}>Загрузить</button><button type="button" disabled={templateBusy || busy || previewBusy} onClick={deleteTemplate}>Удалить</button></>}</div> : <div className="template-empty">{templateBusy ? 'Загрузка шаблонов...' : 'Нет доступных шаблонов. Настройте презентацию и сохраните шаблон ниже.'}</div>}<div className="template-json"><label className="import-button"><Icon name="folder" size={18}/> Импорт JSON<input type="file" accept=".json,application/json" disabled={templateBusy || busy || previewBusy} onChange={e=>{const file=e.target.files?.[0]; e.target.value=''; if(file) void loadConfig(file);}}/></label></div>{configMessage && <p role="status">{configMessage}</p>}</section><section id="source"><h2><span className="feature-icon"><Icon name="database"/></span> Источник данных</h2><div className="tabs"><button type="button" className={source === 'file' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('file'); resetPreview();}}>CSV / XLSX / SQL-файл</button><button type="button" className={source === 'sql' ? 'active' : ''} disabled={previewBusy} onClick={() => {setSource('sql'); resetPreview();}}>Подключение SQL</button></div>
       <div className="source-content" hidden={source !== 'file'}><label className="upload-zone">Файл с финансовыми показателями<input type="file" accept=".csv,.xlsx,.sql" disabled={previewBusy} onChange={e => {setFile(e.target.files?.[0] ?? null); resetPreview();}} required={source === 'file'} /></label></div>{source === 'sql' && <div className="source-content"><p className="hint">Используется подключение, настроенное на сервере.</p><label>SQL-запрос (только SELECT)<textarea value={query} disabled={previewBusy} onChange={e => {setQuery(e.target.value); resetPreview();}} rows={3} required /></label></div>}
       {source === 'file' && <p className="hint">Максимальный размер файла: 100 МБ</p>}
       <button type="button" className="preview-button" disabled={busy || previewBusy} onClick={inspect}>{previewBusy ? 'Проверка...' : 'Проверить и показать данные'}</button>
@@ -288,11 +333,11 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
         <button type="button" className="add-slide" onClick={() => { addSlide(); setExpanded(Math.max(0, ...slideSpecs.map(item => item.id)) + 1); }} disabled={slideSpecs.length >= 30}><Icon name="plus" size={18}/> Добавить слайд</button>
       </div>
       </section>
-      <div className="save-action config-save"><button type="button" disabled={busy || previewBusy || !title.trim() || slideSpecs.length === 0} onClick={saveConfig}><Icon name="download" size={18}/> Сохранить конфигурацию</button></div><div className="final-actions">
+      <section className="template-panel"><h2><span className="feature-icon"><Icon name="template"/></span> Сохранение шаблона</h2><p className="hint">Сохраните текущие настройки для повторного использования.</p><label>Название шаблона<input maxLength={120} value={templateName} onChange={e=>setTemplateName(e.target.value)} placeholder="Например, ежемесячный отчет"/></label><div className="template-controls"><button className="template-save" type="button" disabled={templateBusy || busy || previewBusy || !templateName.trim() || !title.trim() || !slideSpecs.length} onClick={()=>saveTemplate(false)}>{loadedTemplate===null?'Сохранить шаблон':'Сохранить новый'}</button>{loadedTemplate!==null && <button type="button" disabled={templateBusy || busy || previewBusy || !templateName.trim() || !title.trim() || !slideSpecs.length} onClick={()=>saveTemplate(true)}>Обновить загруженный</button>}<button type="button" disabled={templateBusy || busy || previewBusy || !title.trim() || !slideSpecs.length} onClick={saveConfig}><Icon name="download" size={18}/> Экспорт JSON</button></div>{configMessage && <p role="status">{configMessage}</p>}</section><div className="final-actions">
       <button className="primary" disabled={busy || previewBusy || slideSpecs.length === 0} type="submit">{busy ? <span className="spinner" aria-hidden="true"/> : <Icon name="download" size={19}/>}{busy ? 'Формирование...' : 'Сформировать и скачать PPTX'}</button></div>
       {configMessage && <p role="status" className="status">{configMessage}</p>}
       {message && <p role="status" className="status">{message}</p>}
-    </form></div>}{page === 'help' && <div className="page-enter"><header><h1>Инструкция</h1><p>Подготовка данных и формирование презентации.</p></header><section><h2><span className="feature-icon"><Icon name="database"/></span> Исходные данные</h2><p>Поддерживаются CSV, XLSX (первый лист) и SQL-файлы до 100 МБ. Для подключения SQL используется база, настроенная на сервере.</p><p>Обязательные поля: period (ГГГГ-ММ), category, plan, fact. Для анализа расходов укажите kind=expense. Денежные значения должны быть в рублях.</p></section><section id="help"><h2><span className="feature-icon"><Icon name="help"/></span> Как пользоваться</h2><p>Выберите источник и проверьте данные. Настройте оформление, добавьте аналитические слайды и скачайте PPTX. Конфигурацию можно сохранить в JSON для повторного использования.</p><p>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</p></section>{canBuild && <button type="button" className="hero-button" onClick={() => navigate('builder')}>Перейти в конструктор <Icon name="arrow"/></button>}</div>}</div></main></div>;
+    </form></div>}{page === 'help' && <div className="page-enter"><header><h1>Инструкция</h1><p>Подготовка данных и формирование презентации.</p></header><section><h2><span className="feature-icon"><Icon name="database"/></span> Исходные данные</h2><p>Поддерживаются CSV, XLSX (первый лист) и SQL-файлы до 100 МБ. Для подключения SQL используется база, настроенная на сервере.</p><p>Обязательные поля: period (ГГГГ-ММ), category, plan, fact. Для анализа расходов укажите kind=expense. Денежные значения должны быть в рублях.</p></section><section id="help"><h2><span className="feature-icon"><Icon name="help"/></span> Как пользоваться</h2><p>Выберите источник и проверьте данные. Настройте оформление, добавьте аналитические слайды и скачайте PPTX. Настройки можно сохранить в пользовательском шаблоне или экспортировать в JSON. Ранее скачанный JSON можно импортировать в конструктор.</p><p>Программа выполняет заданные расчеты, но не заменяет финансовый анализ специалиста.</p></section>{canBuild && <button type="button" className="hero-button" onClick={() => navigate('builder')}>Перейти в конструктор <Icon name="arrow"/></button>}</div>}</div></main></div>;
 }
 
 type Role = 'admin' | 'analyst' | 'manager';

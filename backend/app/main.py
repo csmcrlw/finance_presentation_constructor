@@ -21,6 +21,7 @@ from .orchestrator import run_report
 from .database import init_db
 from .auth import router, bootstrap_admin, same_origin
 from .permissions import router as users_router, require_builder
+from .templates import router as templates_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -36,6 +37,7 @@ app = FastAPI(title="Генератор управленческих презе�
 
 app.include_router(router)
 app.include_router(users_router)
+app.include_router(templates_router)
 
 class SqlRequest(BaseModel):
     database_url: str
