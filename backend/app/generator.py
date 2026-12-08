@@ -5,7 +5,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.util import Inches, Pt
 from .content import SlideContent
 
@@ -61,7 +61,7 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
     scale = {"rub": 1, "thousand": 1000, "million": 1000000}[unit]
     unit_label = {"rub": "руб.", "thousand": "тыс. руб.", "million": "млн руб."}[unit]
     def money(value):
-        return f"{value / scale:,.{decimals}f}"
+        return f"{value / scale:,.{decimals}f}".replace(",", "\u00a0").replace(".", ",")
     if template not in {"standard", "compact"}:
         raise ValueError("Неизвестный шаблон")
     if chart_type not in CHART_TYPES:
@@ -88,32 +88,46 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
         if item_report_type == "plan_fact":
             headers = ["Показатель", "План", "Факт", "Отклонение", "Откл., %"]
             rows = [[str(r.category), money(r.plan), money(r.fact),
-                     money(r.deviation), "—" if pd.isna(r.deviation_pct) else f"{r.deviation_pct:.1f}%"]
+                     money(r.deviation), "—" if pd.isna(r.deviation_pct) else f"{r.deviation_pct:.1f}%".replace(".", ",")]
                     for r in data.itertuples()]
         elif item_report_type == "dynamics":
             headers = ["Месяц", "План", "Факт", "Изм. к пред. мес., %"]
             rows = [[str(r.period), money(r.plan), money(r.fact),
-                     "—" if pd.isna(r.change_pct) else f"{r.change_pct:.1f}%"]
+                     "—" if pd.isna(r.change_pct) else f"{r.change_pct:.1f}%".replace(".", ",")]
                     for r in data.itertuples()]
         elif item_report_type == "expenses":
             headers = ["Статья расходов", "Факт", "Доля, %"]
-            rows = [[str(r.category), money(r.fact), f"{r.share_pct:.1f}%"]
+            rows = [[str(r.category), money(r.fact), f"{r.share_pct:.1f}%".replace(".", ",")]
                     for r in data.itertuples()]
         else:
             raise ValueError("Неизвестный тип отчета")
-        text_box(slide, unit_label, .6, 6.4, 7, .35, 11, theme["text"])
-        table = slide.shapes.add_table(len(rows) + 1, len(headers), Inches(.5), Inches(1.45), Inches(7.3), Inches(4.8)).table
+        text_box(slide, f"Денежные показатели: {unit_label}", .6, 1.22, 7.3, .32, 11, theme["text"])
+        # Keep small tables compact; reserve enough space for up to nine data rows.
+        row_height = min(.48, 4.65 / max(1, len(rows) + 1))
+        table = slide.shapes.add_table(len(rows) + 1, len(headers), Inches(.5), Inches(1.68), Inches(7.3), Inches(row_height * (len(rows) + 1))).table
+        widths = {"plan_fact": [1.65, 1.48, 1.48, 1.65, 1.04],
+                  "dynamics": [1.35, 1.75, 1.75, 2.45],
+                  "expenses": [3.65, 2.15, 1.5]}[item_report_type]
+        for column, width in zip(table.columns, widths):
+            column.width = Inches(width)
+        for row in table.rows:
+            row.height = Inches(row_height)
         for j, head in enumerate(headers): table.cell(0, j).text = head
         for i, vals in enumerate(rows, 1):
             for j, val in enumerate(vals): table.cell(i, j).text = val
         for i in range(len(data) + 1):
             for j in range(len(headers)):
                 cell = table.cell(i, j)
+                cell.margin_top = cell.margin_bottom = Inches(.035)
+                cell.margin_left = cell.margin_right = Inches(.06)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                cell.text_frame.word_wrap = True
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = rgb(theme["header"] if i == 0 else theme["background"])
                 for para in cell.text_frame.paragraphs:
+                    para.alignment = PP_ALIGN.LEFT if j == 0 else PP_ALIGN.RIGHT
                     para.font.name = "Aptos"
-                    para.font.size = Pt(11 if template == "compact" else 12)
+                    para.font.size = Pt(10 if template == "compact" or len(rows) >= 8 else 11)
                     para.font.bold = i == 0
                     para.font.color.rgb = rgb(theme["text"])
         chart_data = CategoryChartData()
@@ -139,8 +153,20 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
             selected_chart = CHART_TYPES[item_chart_type]
         chart = slide.shapes.add_chart(selected_chart, Inches(8.0), Inches(1.65), Inches(4.8), Inches(4.4), chart_data).chart
         if selected_chart != XL_CHART_TYPE.PIE:
-            chart.value_axis.tick_labels.number_format = "0" + ("." + "0" * decimals if decimals else "")
+            chart.value_axis.tick_labels.number_format = "#,##0" + ("." + "#" * decimals if decimals else "")
+            chart.value_axis.tick_labels.number_format_is_linked = False
+            for axis in (chart.value_axis, chart.category_axis):
+                axis.tick_labels.font.size = Pt(10)
+                axis.tick_labels.font.color.rgb = rgb(theme["text"])
+            if selected_chart in (XL_CHART_TYPE.COLUMN_CLUSTERED, XL_CHART_TYPE.BAR_CLUSTERED):
+                values = [float(v) for col in ("plan", "fact") for v in data[col]]
+                if values and min(values) >= 0:
+                    chart.value_axis.minimum_scale = 0
+                elif values and max(values) <= 0:
+                    chart.value_axis.maximum_scale = 0
         chart.has_legend = True
+        chart.legend.font.size = Pt(10)
+        chart.legend.font.color.rgb = rgb(theme["text"])
         chart.chart_style = 10 if style == "corporate" else 13 if style == "minimal" else 12
         try:
             chart.plots[0].series[0].format.fill.solid()

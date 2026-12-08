@@ -102,6 +102,7 @@ def test_expenses_requires_kind(tmp_path):
     with pytest.raises(ValueError, match='kind=expense'):
         run_report(ReportOptions('2026-10', 'Отчет', report_type='expenses'), tmp_path / 'out.pptx', sample)
 
+# Дополнительные проверки
 @pytest.mark.parametrize('period',['bad','2026-13','2026-1'])
 def test_invalid_period(period):
     with pytest.raises(ValueError):
@@ -147,8 +148,8 @@ def test_money_format(unit, scale, decimals):
         slide = Presentation(BytesIO(response.content)).slides[1]
         table = next(s.table for s in slide.shapes if s.has_table)
         chart = next(s.chart for s in slide.shapes if s.has_chart)
-        assert table.cell(1,1).text == f'{1234567/scale:,.{decimals}f}'
-        assert table.cell(1,3).text == f'{1/scale:,.{decimals}f}'
+        assert table.cell(1,1).text == f'{1234567/scale:,.{decimals}f}'.replace(',', '\u00a0').replace('.', ',')
+        assert table.cell(1,3).text == f'{1/scale:,.{decimals}f}'.replace(',', '\u00a0').replace('.', ',')
         assert chart.series[0].values[0] == pytest.approx(1234567/scale)
         assert not list(app.state.workspace.iterdir())
 
