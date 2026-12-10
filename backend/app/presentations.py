@@ -1,9 +1,9 @@
-"""Stored PPTX files and server-side access control."""
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, StrictBool
 from sqlalchemy import select
 from .auth import current_user, same_origin
+from .presentation_storage import cipher, context, decode_title, encode_fields, unseal
 from .permissions import require_builder
 from .database import session
 from .db_models import Presentation, User
@@ -17,8 +17,12 @@ def save_presentation(actor_id: int, title: str, path: Path, slides: int):
         actor = db.get(User, actor_id)
         if actor is None or actor.role not in ('admin', 'analyst'):
             raise HTTPException(403, 'Недостаточно прав')
-        db.add(Presentation(user_id=actor_id, title=title.strip()[:200] or 'Управленческая презентация',
-                            slides=slides, content=path.read_bytes(), published=False))
+        item = Presentation(user_id=actor_id, title="", content=b"", slides=slides, published=False)
+        db.add(item)
+        db.flush()
+        item.title, item.content = encode_fields(cipher(), item.id, actor_id,
+                                                 title.strip()[:200] or 'Управленческая презентация',
+                                                 path.read_bytes())
         db.commit()
 
 
@@ -35,7 +39,9 @@ def list_presentations(actor: User = Depends(current_user)):
     stmt = select(Presentation.id, Presentation.title, Presentation.user_id, User.login.label('author'),
                   Presentation.slides, Presentation.published, Presentation.created_at).join(User, User.id == Presentation.user_id)
     with session() as db:
-        return [dict(row) for row in db.execute(scoped(actor, stmt).order_by(Presentation.created_at.desc(), Presentation.id.desc())).mappings()]
+        rows = db.execute(scoped(actor, stmt).order_by(Presentation.created_at.desc(), Presentation.id.desc()))
+        aes = cipher()
+        return [dict(row._mapping, title=decode_title(aes, row)) for row in rows]
 
 
 def lookup(db, actor, item_id, lock=False):
@@ -50,7 +56,8 @@ def lookup(db, actor, item_id, lock=False):
 def download(item_id: int, actor: User = Depends(current_user)):
     with session() as db:
         item = lookup(db, actor, item_id)
-        return Response(item.content, media_type=MEDIA, headers={'Content-Disposition': 'attachment; filename="report.pptx"', 'Cache-Control': 'private, no-store'})
+        content = unseal(cipher(), item.content, context(item.id, item.user_id, "pptx"))
+        return Response(content, media_type=MEDIA, headers={'Content-Disposition': 'attachment; filename="report.pptx"', 'Cache-Control': 'private, no-store'})
 
 
 class Publication(BaseModel):

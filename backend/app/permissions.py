@@ -1,4 +1,3 @@
-"""Server-side role checks and administrator operations."""
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -32,7 +31,6 @@ def change_role(user_id: int, payload: RoleChange, actor: User = Depends(require
     if user_id == actor.id:
         raise HTTPException(409, 'Нельзя изменить собственную роль')
     with session() as db:
-        # Serialize role changes, including concurrent changes by administrators.
         users = list(db.scalars(select(User).order_by(User.id).with_for_update()))
         current = next((u for u in users if u.id == actor.id), None)
         if current is None or current.role != 'admin':

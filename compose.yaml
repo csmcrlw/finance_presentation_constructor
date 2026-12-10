@@ -19,6 +19,7 @@ services:
       - '127.0.0.1:8000:8000'
     environment:
       APP_DATABASE_URL: postgresql+psycopg://presentations:${APP_DB_PASSWORD}@db:5432/presentations
+      APP_PRESENTATION_KEY: ${APP_PRESENTATION_KEY:?Set APP_PRESENTATION_KEY}
       APP_ADMIN_LOGIN: ${APP_ADMIN_LOGIN:-admin}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}

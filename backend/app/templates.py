@@ -1,4 +1,3 @@
-"""Persistent presentation settings, scoped to their owner."""
 from typing import Literal, Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator

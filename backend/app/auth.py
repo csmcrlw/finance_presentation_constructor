@@ -74,7 +74,6 @@ def bootstrap_admin():
         db.commit()
 
 def same_origin(request: Request):
-    # Reject cross-site browser writes; Vite and production use same-origin API URLs.
     if request.headers.get('sec-fetch-site') == 'cross-site':
         raise HTTPException(403, 'Недопустимый источник запроса')
     origin = request.headers.get('origin')

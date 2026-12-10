@@ -1,4 +1,4 @@
-from sqlalchemy import String, Integer, ForeignKey, DateTime, Boolean, CheckConstraint, LargeBinary, func
+from sqlalchemy import Text, String, Integer, ForeignKey, DateTime, Boolean, CheckConstraint, LargeBinary, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from datetime import datetime
@@ -35,7 +35,7 @@ class Presentation(Base):
     __tablename__ = 'presentations'
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'), index=True)
-    title: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(Text)
     slides: Mapped[int] = mapped_column(Integer)
     content: Mapped[bytes] = mapped_column(LargeBinary)
     published: Mapped[bool] = mapped_column(Boolean, server_default='false')
