@@ -58,33 +58,100 @@ type SlideSpec = { id: number; title: string; report_type: string; period: strin
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
-function PeriodPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function PeriodPicker({value, end, onChange}: {value: string; end: string; onChange: (start: string, end: string) => void}) {
+  const [anchor, setAnchor] = useState('');
+  const [error, setError] = useState('');
+  const format = (v: string) => v.length === 7 ? MONTHS[Number(v.slice(5)) - 1] + ' ' + v.slice(0, 4) : v.split('-').reverse().join('.');
+  const startMark = anchor || value;
+  const endMark = anchor || end;
   const [open, setOpen] = useState(false);
-  const [year, setYear] = useState(Number(value.slice(0, 4)) || new Date().getFullYear());
-  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value);
-  const selectedMonth = match ? Number(match[2]) - 1 : -1;
-  const selectedYear = match ? Number(match[1]) : -1;
-  return <div className="period-picker">
-    <button type="button" className="period-trigger" aria-label="Выбрать отчетный месяц" aria-expanded={open}
-      onClick={() => { setYear(Number(value.slice(0, 4)) || new Date().getFullYear()); setOpen(!open); }}>
-      <span>{match ? `${MONTHS[selectedMonth]} ${selectedYear}` : 'Выберите месяц'}</span>
-      <span aria-hidden="true">▦</span>
+  const [months, setMonths] = useState(false);
+  const [cursor, setCursor] = useState(new Date());
+  const root = React.useRef<HTMLDivElement>(null);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const year = cursor.getUTCFullYear();
+  const month = cursor.getUTCMonth();
+  const prefix = cursor.toISOString().slice(0, 7);
+  const first = new Date(cursor);
+  first.setUTCDate(1);
+  const last = new Date(first);
+  last.setUTCMonth(month + 1, 0);
+  const offset = (first.getUTCDay() + 6) % 7;
+  const choose = (start: string, finish: string) => {
+    onChange(start, finish);
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+  const move = (step: number) => {
+    const next = new Date(first);
+    next.setUTCMonth(month + step * (months ? 12 : 1));
+    if (next.getUTCFullYear() >= 1 && next.getUTCFullYear() <= 9999) setCursor(next);
+  };
+  return <div className="period-picker" ref={root} onKeyDown={e => {
+    if (open && e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+  }}>
+    <button type="button" ref={trigger} className="period-trigger" aria-expanded={open} onClick={() => {
+      const initial = validPeriod(value) ? new Date(value.slice(0, 7) + '-01T00:00:00Z') : new Date();
+      setAnchor(''); setError(''); setCursor(initial); setMonths(false); setOpen(!open);
+    }}>
+      <span>{format(value)}{end !== value && ' – ' + format(end)}</span><span aria-hidden="true">▦</span>
     </button>
-    {open && <div className="period-popover" role="group" aria-label="Выбор месяца и года">
+    {open && <div className="period-popover" role="group" aria-label="Календарь">
+      <p aria-live="polite">{months ? 'Выберите месяц целиком.' : error || (anchor ? 'С ' + format(anchor) + '. Выберите последний день.' : 'Выберите первый день периода.')}</p>
       <div className="period-year">
-        <button type="button" aria-label="Предыдущий год" onClick={() => setYear(y => y - 1)}>‹</button>
-        <strong>{year}</strong>
-        <button type="button" aria-label="Следующий год" onClick={() => setYear(y => y + 1)}>›</button>
+        <button type="button" aria-label={months ? 'Предыдущий год' : 'Предыдущий месяц'} onClick={() => move(-1)}>‹</button>
+        <button type="button" className="period-heading" onClick={() => setMonths(!months)}>
+          {months ? year : MONTHS[month] + ' ' + year}</button>
+        <button type="button" aria-label={months ? 'Следующий год' : 'Следующий месяц'} onClick={() => move(1)}>›</button>
       </div>
-      <div className="period-months">{MONTHS.map((month, index) =>
-        <button type="button" key={month} className={year === selectedYear && index === selectedMonth ? 'selected' : ''}
-          aria-pressed={year === selectedYear && index === selectedMonth}
-          onClick={() => { onChange(`${year}-${String(index + 1).padStart(2, '0')}`); setOpen(false); }}>
-          {month}
-        </button>
-      )}</div>
+      {months ? <div className="period-months">{MONTHS.map((name, index) => {
+        const next = new Date(first); next.setUTCMonth(index);
+        return <button type="button" key={name} className={index === month ? 'selected' : ''} onClick={() => {
+          const period = next.toISOString().slice(0, 7);
+          choose(period, period);
+        }}>{name}</button>;
+      })}</div> : <div className="period-months period-days">
+        {['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(day => <span key={day}>{day}</span>)}
+        {Array.from({length: offset}, (_, i) => <span aria-hidden="true" key={'space'+i}/>)}
+        {Array.from({length: last.getUTCDate()}, (_, i) => {
+          const date = prefix + '-' + String(i + 1).padStart(2, '0');
+          return <button type="button" key={date} aria-label={date} aria-pressed={date >= startMark && date <= endMark}
+            className={date === startMark || date === endMark ? 'selected' : date > startMark && date < endMark ? 'in-range' : ''}
+            onClick={() => {
+              if (!anchor) setAnchor(date);
+              else if (date < anchor) setError('Последний день должен быть не раньше первого.');
+              else choose(anchor, date);
+            }}>{i + 1}</button>;
+        })}
+      </div>}
     </div>}
   </div>;
+}
+
+function validPeriod(value: string): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/.test(value) || value.startsWith('0000')) return false;
+  if (value.length === 7) return true;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function periodError(slide: SlideSpec, periods?: string[]): string {
+  if (!validPeriod(slide.period)) return 'Выберите корректное начало периода.';
+  const range = slide.report_type === 'dynamics' || slide.period.length === 10;
+  const end = range ? slide.period_end : slide.period;
+  if (!validPeriod(end) || end.length !== slide.period.length) return 'Выберите корректный конец периода.';
+  if (end < slide.period) return 'Конец периода раньше начала.';
+  if (periods && !periods.some(p => p.slice(0, slide.period.length) >= slide.period && p.slice(0, slide.period.length) <= end && p.length >= slide.period.length))
+    return 'За выбранный период нет данных.';
+  return '';
 }
 
 function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
@@ -96,11 +163,10 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
   const [source, setSource] = useState<Source>('file');
   const [file, setFile] = useState<File | null>(null);
   const [slideSpecs, setSlideSpecs] = useState<SlideSpec[]>([
-    {id: 1, title: 'Выручка: сентябрь', report_type: 'plan_fact', period: '2026-09', period_end: '2026-09', indicator: 'Выручка', chart_type: 'column'},
-    {id: 2, title: 'Выручка: октябрь', report_type: 'plan_fact', period: '2026-10', period_end: '2026-10', indicator: 'Выручка', chart_type: 'column'}
+    {id: 1, title: '', report_type: 'plan_fact', period: '2026-10', period_end: '2026-10', indicator: '', chart_type: 'column'}
   ]);
   const updateSlide = (id: number, field: keyof SlideSpec, value: string) => setSlideSpecs(items => items.map(item => item.id === id ? {...item, [field]: value} : item));
-  const addSlide = () => setSlideSpecs(items => [...items, {id: Math.max(0, ...items.map(item => item.id)) + 1, title: '', report_type: 'plan_fact', period: '2026-10', period_end: '2026-10', indicator: '', chart_type: 'column'}]);
+  const addSlide = () => setSlideSpecs(items => [...items, {id: Math.max(0, ...items.map(item => item.id)) + 1, title: '', report_type: 'plan_fact', period: items[items.length - 1].period, period_end: items[items.length - 1].period_end, indicator: '', chart_type: 'column'}]);
   const duplicateSlide = (id: number) => setSlideSpecs(items => {
     if (items.length >= 30) return items;
     const index = items.findIndex(item => item.id === id);
@@ -155,7 +221,7 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
       if (file.size > 1024 * 1024) throw new Error('Размер конфигурации превышает 1 МБ');
       const config = JSON.parse(await file.text());
       const isText = (v: unknown): v is string => typeof v === 'string';
-      const isPeriod = (v: unknown): v is string => isText(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) && !v.startsWith('0000');
+      const isPeriod = (v: unknown): v is string => isText(v) && validPeriod(v);
       if (!config || config.version !== 1 || !isText(config.title) || !config.title.trim() ||
           !['corporate', 'minimal', 'dark'].includes(config.style) || typeof config.include_cover !== 'boolean' ||
           !isText(config.subtitle) || !isText(config.author) || !Array.isArray(config.slides) ||
@@ -238,11 +304,6 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
     } catch (error) { setPreviewError(error instanceof Error ? error.message : 'Не удалось проверить данные'); }
     finally { setPreviewBusy(false); }
   }
-  const periodControl = (value: string, change: (v: string) => void) => preview ?
-    <select value={value} onChange={e => change(e.target.value)}>
-      {!preview.periods.includes(value) && <option value={value}>{value || 'Выберите месяц'} (нет в данных)</option>}
-      {preview.periods.map(p => <option key={p} value={p}>{MONTHS[Number(p.slice(5)) - 1]} {p.slice(0, 4)}</option>)}
-    </select> : <PeriodPicker value={value} onChange={change} />;
   const indicatorControl = (item: SlideSpec) => {
     if (!preview) return <input value={item.indicator} onChange={e => updateSlide(item.id, 'indicator', e.target.value)} placeholder="Например, Выручка" />;
     const options = item.report_type === 'expenses' ? preview.expenses : preview.categories;
@@ -256,6 +317,13 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
     e.preventDefault(); setBusy(true); setMessage('');
     try {
       if (slideSpecs.length < 1 || slideSpecs.length > 30) throw new Error('Добавьте от 1 до 30 диаграмм');
+      for (const [index, slide] of slideSpecs.entries()) {
+        const error = periodError(slide, preview?.periods);
+        if (error) {
+          setExpanded(slide.id);
+          throw new Error(`Слайд ${index + 1}: ${error}`);
+        }
+      }
       let response: Response;
       if (source === 'file') {
         if (!file) throw new Error('Выберите CSV, XLSX или SQL-файл');
@@ -319,13 +387,16 @@ function App({user, logout}: {user: Account; logout: () => Promise<void>}) {
       <div className="slide-builder">
         {includeCover && <div className="slide-outline cover-outline"><span className="slide-number">1</span><div><strong>Титульный слайд</strong><small>{title}</small></div><span className="muted">Обложка</span></div>}
         {slideSpecs.map((item, index) => <div className={`slide-card ${dragId === item.id ? 'dragging' : ''} ${dropId === item.id && dragId !== item.id ? 'drop-target' : ''}`} key={item.id} onDragOver={e => {if (dragId !== null) {e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropId(item.id);}}} onDrop={e => {if (dragId !== null) {e.preventDefault(); reorderSlide(dragId, item.id); setDragId(null); setDropId(null);}}}>
-          <div className="slide-card-head"><span className="drag-handle" draggable title="Перетащите для изменения порядка" aria-hidden="true" onDragStart={e => {e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(item.id)); const card = e.currentTarget.closest('.slide-card'); if (card) e.dataTransfer.setDragImage(card, 20, 20); setDragId(item.id);}} onDragEnd={() => {setDragId(null); setDropId(null);}}><Icon name="grip" size={20}/></span><button type="button" className="slide-toggle" aria-expanded={expanded === item.id} onClick={() => setExpanded(expanded === item.id ? null : item.id)}><span className="slide-number">{index + (includeCover ? 2 : 1)}</span><span><strong>{item.title.trim() || (item.indicator ? `${item.indicator}: ${item.period}` : `Диаграмма ${index + 1}`)}</strong><small>{item.report_type === 'plan_fact' ? 'План-факт' : item.report_type === 'dynamics' ? 'Динамика' : 'Структура расходов'} · {item.period}{item.report_type === 'dynamics' ? ` — ${item.period_end}` : ''}</small></span><span className="muted">{expanded === item.id ? 'Свернуть' : 'Настроить'} <Icon name="chevron" size={16}/></span></button>
+          <div className="slide-card-head"><span className="drag-handle" draggable title="Перетащите для изменения порядка" aria-hidden="true" onDragStart={e => {e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(item.id)); const card = e.currentTarget.closest('.slide-card'); if (card) e.dataTransfer.setDragImage(card, 20, 20); setDragId(item.id);}} onDragEnd={() => {setDragId(null); setDropId(null);}}><Icon name="grip" size={20}/></span><button type="button" className="slide-toggle" aria-expanded={expanded === item.id} onClick={() => setExpanded(expanded === item.id ? null : item.id)}><span className="slide-number">{index + (includeCover ? 2 : 1)}</span><span><strong>{item.title.trim() || (item.indicator ? `${item.indicator}: ${item.period}` : `Диаграмма ${index + 1}`)}</strong><small>{item.report_type === 'plan_fact' ? 'План-факт' : item.report_type === 'dynamics' ? 'Динамика' : 'Структура расходов'} · {item.period}{(item.report_type === 'dynamics' || item.period.length === 10) && item.period !== item.period_end ? ` – ${item.period_end}` : ''}</small></span><span className="muted">{expanded === item.id ? 'Свернуть' : 'Настроить'} <Icon name="chevron" size={16}/></span></button>
           <div className="slide-actions"><button type="button" title="Вверх" aria-label="Переместить выше" disabled={index === 0} onClick={() => moveSlide(index, -1)}><Icon name="up" size={18}/></button><button type="button" title="Вниз" aria-label="Переместить ниже" disabled={index === slideSpecs.length - 1} onClick={() => moveSlide(index, 1)}><Icon name="down" size={18}/></button><button type="button" title="Дублировать" aria-label="Дублировать слайд" disabled={slideSpecs.length >= 30} onClick={() => { duplicateSlide(item.id); setExpanded(null); }}><Icon name="copy" size={18}/></button><button type="button" title="Удалить" aria-label="Удалить слайд" onClick={() => setSlideSpecs(items => items.filter(x => x.id !== item.id))}><Icon name="trash" size={18}/></button></div></div>
           <div className="slide-fields" hidden={expanded !== item.id}>
             <label>Заголовок слайда<input value={item.title} onChange={e => updateSlide(item.id, 'title', e.target.value)} placeholder="Автоматический заголовок" /></label>
             <label>Тип анализа<select value={item.report_type} onChange={e => updateSlide(item.id, 'report_type', e.target.value)}><option value="plan_fact">План-факт</option><option value="dynamics">Динамика</option><option value="expenses">Структура расходов</option></select></label>
-            <div className="grid"><label>{item.report_type === 'dynamics' ? 'Начало периода' : 'Отчетный период'}{periodControl(item.period, v => updateSlide(item.id, 'period', v))}</label>
-            {item.report_type === 'dynamics' && <label>Конец периода{periodControl(item.period_end, v => updateSlide(item.id, 'period_end', v))}</label>}</div>
+            <div>Отчетный период
+              <PeriodPicker value={item.period} end={item.report_type === 'dynamics' || item.period.length === 10 ? item.period_end : item.period}
+                onChange={(period, period_end) => setSlideSpecs(items => items.map(s => s.id === item.id ? {...s, period, period_end} : s))} />
+            </div>
+            {periodError(item, preview?.periods) && <p role="alert" className="error">{periodError(item, preview?.periods)}</p>}
             <label>{item.report_type === 'expenses' ? 'Статья расходов (необязательно)' : item.report_type === 'dynamics' ? 'Показатель' : 'Показатель (необязательно)'}{indicatorControl(item)}</label>
             {item.report_type === 'plan_fact' && <label>Тип диаграммы<select value={item.chart_type} onChange={e => updateSlide(item.id, 'chart_type', e.target.value)}><option value="column">Вертикальные столбцы</option><option value="bar">Горизонтальные полосы</option><option value="line">Линейный график</option></select></label>}
             {item.report_type !== 'plan_fact' && <p className="hint">{item.report_type === 'dynamics' ? 'Для динамики используется линейный график.' : 'Для структуры расходов используется круговая диаграмма. Требуется kind=expense.'}</p>}

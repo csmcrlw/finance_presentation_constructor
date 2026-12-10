@@ -1,7 +1,7 @@
 import pandas as pd
 
-def calculate(frame: pd.DataFrame, period: str) -> pd.DataFrame:
-    selected = frame.loc[frame["period"].astype(str) == period]
+def calculate(frame: pd.DataFrame, period: str, end: str = "") -> pd.DataFrame:
+    selected = frame.loc[frame["period"].between(period, end or period)]
     if selected.empty:
         raise ValueError(f"За период {period} записи не найдены")
     result = selected.groupby("category", as_index=False, sort=True)[["plan", "fact"]].sum()

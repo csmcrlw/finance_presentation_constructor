@@ -91,7 +91,8 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
                      money(r.deviation), "—" if pd.isna(r.deviation_pct) else f"{r.deviation_pct:.1f}%".replace(".", ",")]
                     for r in data.itertuples()]
         elif item_report_type == "dynamics":
-            headers = ["Месяц", "План", "Факт", "Изм. к пред. мес., %"]
+            daily = len(str(data.period.iloc[0])) == 10
+            headers = ["Дата" if daily else "Месяц", "План", "Факт", "Изм. к пред. дате, %" if daily else "Изм. к пред. мес., %"]
             rows = [[str(r.period), money(r.plan), money(r.fact),
                      "—" if pd.isna(r.change_pct) else f"{r.change_pct:.1f}%".replace(".", ",")]
                     for r in data.itertuples()]

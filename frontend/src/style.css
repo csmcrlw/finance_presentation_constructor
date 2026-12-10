@@ -122,3 +122,10 @@ button, input, select, textarea, input::file-selector-button { font-family: inhe
 .history-actions .history-delete:hover:not(:disabled) { background: #faeeee; }
 .history-actions button:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 600px) { .history-actions { width: 100%; } .history-actions button { flex: 1 1 auto; } }
+
+.period-days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.period-days span { text-align: center; font-size: 12px; color: #52604d; }
+.period-days button { padding: 7px 0; }
+.period-year .period-heading { font: inherit; font-weight: 600; }
+
+.period-days button.in-range { background: #e4efd7; color: #23351d; }

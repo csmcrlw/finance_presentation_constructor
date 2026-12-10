@@ -1,17 +1,21 @@
-import re
+"""Расчеты для различных управленческих отчетов."""
+from .periods import valid_period
 import pandas as pd
 
-PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 REPORT_TYPES = {"plan_fact", "dynamics", "expenses"}
 
 def report_data(frame: pd.DataFrame, report_type: str, start: str, end: str = "", indicator: str = "") -> pd.DataFrame:
     if report_type not in REPORT_TYPES:
         raise ValueError("Неизвестный тип отчета")
-    if not PERIOD_RE.fullmatch(start) or (end and not PERIOD_RE.fullmatch(end)):
-        raise ValueError("Период должен иметь формат ГГГГ-ММ")
+    if not valid_period(start) or (end and not valid_period(end)):
+        raise ValueError("Укажите действительный месяц или дату")
+    if len(start) == 7:
+        frame = frame.assign(period=frame.period.str.slice(0, 7))
+    else:
+        frame = frame.loc[frame.period.str.len() == 10]
     if report_type == "dynamics":
-        if not end or end < start:
-            raise ValueError("Для анализа динамики укажите корректный диапазон месяцев")
+        if len(end) != len(start) or end < start:
+            raise ValueError("Для анализа динамики укажите корректный диапазон периодов")
         if not indicator.strip():
             raise ValueError("Для анализа динамики укажите показатель (категорию)")
         data = frame.loc[frame.period.between(start, end) & (frame.category == indicator.strip())]
@@ -22,7 +26,10 @@ def report_data(frame: pd.DataFrame, report_type: str, start: str, end: str = ""
             [float("inf"), float("-inf")], float("nan")
         )
         return result
-    data = frame.loc[frame.period == start]
+    last = end if len(start) == 10 and end else start
+    if len(last) != len(start) or last < start:
+        raise ValueError("Конец периода раньше начала или имеет другой формат")
+    data = frame.loc[frame.period.between(start, last)]
     if data.empty:
         raise ValueError(f"За период {start} записи не найдены")
     if report_type == "expenses":
@@ -40,4 +47,4 @@ def report_data(frame: pd.DataFrame, report_type: str, start: str, end: str = ""
         result["total_expenses"] = total
         return result.sort_values("fact", ascending=False).reset_index(drop=True)
     from .calculations import calculate
-    return calculate(frame, start)
+    return calculate(frame, start, last)

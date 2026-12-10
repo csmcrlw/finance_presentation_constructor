@@ -1,4 +1,5 @@
 import pandas as pd
+from .periods import period_text, valid_period
 
 REQUIRED = ("period", "category", "plan", "fact")
 
@@ -17,9 +18,11 @@ def validate_and_prepare(frame: pd.DataFrame) -> pd.DataFrame:
     for col in ("period", "category"):
         if frame[col].isna().any() or frame[col].astype(str).str.strip().eq("").any():
             raise ValueError(f"Столбец {col} содержит пустые значения")
-        frame[col] = frame[col].astype(str).str.strip()
-    if not frame.period.str.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])").all():
-        raise ValueError("Период должен иметь формат ГГГГ-ММ")
+        frame[col] = frame[col].map(period_text) if col == "period" else frame[col].astype(str).str.strip()
+    if not all(valid_period(p) for p in frame.period.unique()):
+        raise ValueError("Укажите действительную дату в формате ГГГГ-ММ-ДД, ДД.ММ.ГГГГ, ДД-ММ-ГГГГ или месяц в формате ГГГГ-ММ")
+    if frame.period.str.len().nunique() != 1:
+        raise ValueError("В одной выгрузке нельзя смешивать месячные и дневные записи")
     for col in ("plan", "fact"):
         try:
             frame[col] = pd.to_numeric(frame[col], errors="raise").astype(float)

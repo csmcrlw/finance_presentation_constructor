@@ -1,3 +1,5 @@
+"""Persistent presentation settings, scoped to their owner."""
+from .periods import valid_period
 from typing import Literal, Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -8,7 +10,7 @@ from .database import session
 from .db_models import Template, User
 
 router = APIRouter(prefix='/api/templates', dependencies=[Depends(same_origin)])
-Period = Annotated[str, StringConstraints(pattern=r'^\d{4}-(0[1-9]|1[0-2])$')]
+Period = Annotated[str, StringConstraints(pattern=r'^\d{4}-\d{2}(-\d{2})?$')]
 
 class Slide(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -21,9 +23,9 @@ class Slide(BaseModel):
 
     @model_validator(mode='after')
     def check_period(self):
-        if self.period.startswith('0000') or self.period_end.startswith('0000'):
-            raise ValueError('Некорректный год')
-        if self.report_type == 'dynamics' and self.period_end < self.period:
+        if not valid_period(self.period) or not valid_period(self.period_end) or len(self.period) != len(self.period_end):
+            raise ValueError('Некорректный период')
+        if (self.report_type == 'dynamics' or len(self.period) == 10) and self.period_end < self.period:
             raise ValueError('Конец периода раньше начала')
         return self
 

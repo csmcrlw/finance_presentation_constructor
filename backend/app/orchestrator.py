@@ -42,11 +42,17 @@ def run_report(options: ReportOptions, destination: Path, source_file: Path | No
                 summary = summary.loc[summary.category == indicator]
                 if summary.empty:
                     raise ValueError(f"Слайд {i}: статья «{indicator}» не найдена за {period}")
-            if len(summary) > 9:
+            if len(summary) > 9 and not (report_type == "dynamics" and len(period) == 10):
                 raise ValueError(f"Слайд {i}: больше 9 строк. Выберите конкретный показатель")
             default_title = f"{indicator or {'plan_fact': 'План и факт', 'dynamics': 'Динамика', 'expenses': 'Структура расходов'}[report_type]}: {period}"
-            content.append(SlideContent(str(cfg.get("title") or default_title)[:120], summary,
-                                        report_type, chart_type, report_type == "expenses" and bool(indicator)))
+            if period_end and period_end != period and (len(period) == 10 or report_type == "dynamics"):
+                default_title += f" – {period_end}"
+            for offset in range(0, len(summary), 9):
+                title = str(cfg.get("title") or default_title)[:120]
+                if len(summary) > 9:
+                    title += f" (часть {offset // 9 + 1})"
+                content.append(SlideContent(title, summary.iloc[offset:offset + 9], report_type, chart_type,
+                                            report_type == "expenses" and bool(indicator)))
     elif options.one_chart_per_slide and options.report_type == "dynamics":
         from .content import SlideContent
         names = [name.strip() for name in options.indicator.split(",") if name.strip()]
