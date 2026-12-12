@@ -1,4 +1,3 @@
-"""Application database, separate from the external financial data source."""
 import os
 from functools import lru_cache
 from sqlalchemy import create_engine, text

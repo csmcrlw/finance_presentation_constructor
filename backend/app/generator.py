@@ -3,7 +3,7 @@ import pandas as pd
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.chart import XL_CHART_TYPE, XL_MARKER_STYLE
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.util import Inches, Pt
@@ -14,6 +14,11 @@ CHART_TYPES = {
     "bar": XL_CHART_TYPE.BAR_CLUSTERED,
     "line": XL_CHART_TYPE.LINE,
 }
+
+EXPENSE_COLORS = (
+    "2B6CB0", "D97706", "2F855A", "805AD5", "C53030",
+    "0E7490", "A16207", "BE185D", "475569",
+)
 
 STYLES = {
     "corporate": {"background": "FFFFFF", "title": "19324B", "accent": "2B6CB0", "text": "263445", "header": "DCEAF7", "secondary": "E8A23A"},
@@ -103,7 +108,6 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
         else:
             raise ValueError("Неизвестный тип отчета")
         text_box(slide, f"Денежные показатели: {unit_label}", .6, 1.22, 7.3, .32, 11, theme["text"])
-        # Keep small tables compact; reserve enough space for up to nine data rows.
         row_height = min(.48, 4.65 / max(1, len(rows) + 1))
         table = slide.shapes.add_table(len(rows) + 1, len(headers), Inches(.5), Inches(1.68), Inches(7.3), Inches(row_height * (len(rows) + 1))).table
         widths = {"plan_fact": [1.65, 1.48, 1.48, 1.65, 1.04],
@@ -169,6 +173,12 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
         chart.legend.font.size = Pt(10)
         chart.legend.font.color.rgb = rgb(theme["text"])
         chart.chart_style = 10 if style == "corporate" else 13 if style == "minimal" else 12
+        if selected_chart == XL_CHART_TYPE.PIE:
+            for point, color in zip(chart.series[0].points, EXPENSE_COLORS):
+                fill = point.format.fill
+                fill.solid()
+                fill.fore_color.rgb = rgb(color)
+            continue
         try:
             chart.plots[0].series[0].format.fill.solid()
             chart.plots[0].series[0].format.fill.fore_color.rgb = rgb(theme["accent"])
@@ -176,8 +186,16 @@ def generate(slides: list[SlideContent], destination: Path, title: str,
                 chart.plots[0].series[1].format.fill.solid()
                 chart.plots[0].series[1].format.fill.fore_color.rgb = rgb(theme["secondary"])
             if selected_chart == XL_CHART_TYPE.LINE:
-                for series, color in zip(chart.series, (theme["accent"], theme["secondary"])):
+                for series, color, symbol in zip(
+                    chart.series, (theme["accent"], theme["secondary"]),
+                    (XL_MARKER_STYLE.CIRCLE, XL_MARKER_STYLE.DIAMOND),
+                ):
                     series.format.line.color.rgb = rgb(color)
+                    series.marker.style = symbol
+                    series.marker.size = 8
+                    series.marker.format.fill.solid()
+                    series.marker.format.fill.fore_color.rgb = rgb(color)
+                    series.marker.format.line.color.rgb = rgb(color)
         except (AttributeError, IndexError):
             pass
     destination.parent.mkdir(parents=True, exist_ok=True)

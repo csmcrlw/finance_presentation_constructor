@@ -1,4 +1,3 @@
-"""Persistent presentation settings, scoped to their owner."""
 from .periods import valid_period
 from typing import Literal, Annotated
 from fastapi import APIRouter, Depends, HTTPException

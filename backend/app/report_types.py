@@ -1,4 +1,3 @@
-"""Расчеты для различных управленческих отчетов."""
 from .periods import valid_period
 import pandas as pd
 

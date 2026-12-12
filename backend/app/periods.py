@@ -1,4 +1,3 @@
-"""ISO periods used by imports, templates and report requests."""
 import re
 from datetime import date, datetime
 from functools import lru_cache

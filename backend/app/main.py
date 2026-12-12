@@ -96,7 +96,6 @@ async def generate_file(file: UploadFile = File(...), period: str = Form(...),
             dest = Path(folder) / "report.pptx"
             result = await asyncio.to_thread(run_report, ReportOptions(period, title, template, chart_type, style, include_cover, subtitle, author, report_type, period_end, indicator, one_chart_per_slide, configs, unit, decimals), dest, incoming)
             await asyncio.to_thread(save_presentation, actor.id, title, dest, result.slides)
-            # FileResponse needs the file until transmission completes. Copy to workspace and return it.
             from uuid import uuid4
             exported = app.state.workspace / f"{uuid4().hex}.pptx"
             shutil.copy2(dest, exported)
