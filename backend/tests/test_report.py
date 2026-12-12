@@ -45,7 +45,7 @@ def test_chart_type_selection(tmp_path: Path, chart_type: str):
     assert chart.chart_type == {
         "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
         "bar": XL_CHART_TYPE.BAR_CLUSTERED,
-        "line": XL_CHART_TYPE.LINE,
+        "line": XL_CHART_TYPE.LINE_MARKERS,
     }[chart_type]
 
 def test_invalid_chart_type(tmp_path: Path):
@@ -73,7 +73,7 @@ def test_sql_dump_rejects_dangerous_statements(tmp_path: Path):
 
 @pytest.mark.parametrize('report_type,period,period_end,indicator,expected_chart', [
     ('plan_fact', '2026-10', '', '', 'COLUMN_CLUSTERED'),
-    ('dynamics', '2026-08', '2026-10', 'Выручка', 'LINE'),
+    ('dynamics', '2026-08', '2026-10', 'Выручка', 'LINE_MARKERS'),
     ('expenses', '2026-10', '', '', 'PIE'),
 ])
 def test_three_report_types(tmp_path, report_type, period, period_end, indicator, expected_chart):
@@ -101,7 +101,6 @@ def test_expenses_requires_kind(tmp_path):
     with pytest.raises(ValueError, match='kind=expense'):
         run_report(ReportOptions('2026-10', 'Отчет', report_type='expenses'), tmp_path / 'out.pptx', sample)
 
-# Дополнительные проверки
 @pytest.mark.parametrize('period',['bad','2026-13','2026-1'])
 def test_invalid_period(period):
     with pytest.raises(ValueError):
